@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07111f">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22><rect width=%2264%22 height=%2264%22 rx=%2212%22 fill=%22%2307111f%22/><circle cx=%2232%22 cy=%2232%22 r=%2212%22 fill=%22%2322d3ee%22/></svg>">
+  <title>Operations HUD - Portfolio Demo</title>
+  <style>
+    :root {
+      --bg: #030712; --card: #0b1528; --panel: #0f1c36; --line: #1b2d54;
+      --text: #f8fafc; --muted: #94a3b8; --cyan: #22d3ee; --green: #34d399;
+      --amber: #fbbf24; --red: #fb7185; --blue: #3b82f6;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    .ticker { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 16px; background: #4c1d95; border-bottom: 1px solid #7c3aed; }
+    .ticker strong { color: #ddd6fe; }
+    .header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; }
+    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 12px var(--green); }
+    .clock { color: var(--green); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .actions { display: flex; align-items: center; gap: 6px; }
+    .btn, .tab { border: 1px solid var(--line); background: #101e38; color: var(--text); border-radius: 6px; padding: 7px 10px; }
+    .btn:hover, .tab:hover { border-color: var(--cyan); }
+    .btn.primary { background: #1d4ed8; border-color: #60a5fa; }
+    .btn.danger { background: #7f1d1d; border-color: var(--red); }
+    .tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; padding: 6px 10px; background: #09101f; border-bottom: 1px solid var(--line); }
+    .tab.active { background: #172554; border-color: var(--cyan); }
+    main { height: calc(100vh - 112px); overflow: auto; padding: 12px; }
+    .panel { display: none; max-width: 1100px; margin: 0 auto; gap: 10px; }
+    .panel.active { display: grid; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+    .card-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 10px; color: var(--cyan); font-size: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+    .grid3, .grid2 { display: grid; gap: 8px; }
+    .grid3 { grid-template-columns: repeat(3, 1fr); }
+    .grid2 { grid-template-columns: repeat(2, 1fr); }
+    .metric { text-align: center; background: #070e1d; border: 1px solid var(--line); border-radius: 8px; padding: 12px 8px; }
+    .metric label { display: block; color: var(--muted); font-size: 12px; }
+    .digits { margin: 4px 0; font: 900 28px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--cyan); }
+    .digits.warning { color: var(--red); animation: pulse 1s infinite; }
+    @keyframes pulse { 50% { opacity: .35; } }
+    input, select, textarea { width: 100%; margin-top: 4px; border: 1px solid var(--line); border-radius: 6px; background: #040813; color: var(--text); padding: 8px; }
+    textarea { min-height: 110px; resize: vertical; }
+    .field { margin-bottom: 8px; }
+    .field label { color: var(--muted); font-size: 12px; }
+    .row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+    .chip { border: 1px solid var(--line); background: #070e1c; color: #cbd5e1; border-radius: 999px; padding: 5px 9px; }
+    .status { color: var(--green); font-weight: 800; }
+    .directive { padding: 10px; border-left: 3px solid var(--cyan); background: #091224; border-radius: 0 6px 6px 0; }
+    .feed { display: grid; gap: 7px; }
+    .message { background: #091224; border: 1px solid var(--line); border-radius: 8px; padding: 9px; }
+    .message-head { display: flex; justify-content: space-between; color: var(--cyan); font-size: 12px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 8px; border-bottom: 1px solid rgba(27,45,84,.7); text-align: left; }
+    th { color: var(--cyan); }
+    .modal-backdrop { position: fixed; inset: 0; display: none; place-items: center; padding: 20px; background: rgba(0,0,0,.72); z-index: 20; }
+    .modal-backdrop.open { display: grid; }
+    .modal { width: min(480px, 100%); }
+    .phi-sensitive.blurred { filter: blur(7px); user-select: none; }
+    .toast { position: fixed; right: 16px; bottom: 16px; display: none; background: #065f46; color: #d1fae5; border: 1px solid var(--green); border-radius: 8px; padding: 10px 12px; z-index: 30; }
+    @media (max-width: 700px) {
+      .header { align-items: flex-start; }
+      .header .actions { flex-wrap: wrap; justify-content: flex-end; }
+      .clock { display: none; }
+      .tabs { grid-template-columns: repeat(3, 1fr); }
+      main { height: calc(100vh - 148px); }
+      .grid3 { grid-template-columns: 1fr; }
+      .grid2 { grid-template-columns: 1fr; }
+      .ticker { align-items: flex-start; }
+    }
+    @media print {
+      body { background: #fff; color: #000; }
+      .ticker, .header, .tabs, .actions, button { display: none !important; }
+      main { height: auto; }
+      .panel { display: none !important; }
+      #panel-1.active { display: block !important; }
+      .card { break-inside: avoid; border-color: #000; background: #fff; color: #000; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ticker" role="status">
+    <div><strong>DEMO ALERT</strong> — This interface uses fictional data and is not connected to a production system.</div>
+    <button class="btn" id="ack-alert" type="button">Acknowledge</button>
+  </div>
+
+  <header class="header">
+    <div>
+      <div class="brand"><span class="live-dot"></span> OPERATIONS HUD <span class="clock" id="clock">--:--:--</span></div>
+    </div>
+    <div class="actions">
+      <button class="btn" type="button" id="lookup-btn">Lookup Demo Record</button>
+      <button class="btn" type="button" id="shield-btn">Privacy Shield: Off</button>
+      <button class="btn danger" type="button" id="purge-btn">Clear Demo</button>
+    </div>
+  </header>
+
+  <nav class="tabs" aria-label="Workspace sections">
+    <button class="tab active" type="button" data-panel="0">Timers & WFM</button>
+    <button class="tab" type="button" data-panel="1">Case Builder</button>
+    <button class="tab" type="button" data-panel="2">Comms</button>
+    <button class="tab" type="button" data-panel="3">Training</button>
+    <button class="tab" type="button" data-panel="4">Dispatcher</button>
+  </nav>
+
+  <main>
+    <section class="panel active" id="panel-0">
+      <div class="card">
+        <div class="card-title"><span>Timer Suite</span><span id="timer-status">Ready</span></div>
+        <div class="grid3">
+          <div class="metric"><label>Hold Timer</label><div class="digits" id="hold-digits">02:00</div><div class="row" style="justify-content:center"><button class="btn" data-timer-action="hold-start">Start</button><button class="btn" data-timer-action="hold-pause">Pause</button><button class="btn" data-timer-action="hold-reset">Reset</button></div></div>
+          <div class="metric"><label>Wrap-Up</label><div class="digits" id="acw-digits">00:00</div><div class="row" style="justify-content:center"><button class="btn" data-timer-action="acw-start">Start</button><button class="btn" data-timer-action="acw-pause">Pause</button><button class="btn" data-timer-action="acw-reset">Reset</button></div></div>
+          <div class="metric"><label>Custom Task</label><div class="digits" id="aux-digits">05:00</div><div class="row" style="justify-content:center"><button class="btn" data-timer-action="aux-start">Start</button><button class="btn" data-timer-action="aux-pause">Pause</button><button class="btn" data-timer-action="aux-set">Set</button></div></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span>Adherence Simulator</span><span class="status" id="adh-status">On target</span></div>
+        <div class="grid2">
+          <div class="field"><label for="elapsed">Elapsed shift time (hours)</label><input id="elapsed" type="number" min="0.5" max="8" step=".5" value="4.5"></div>
+          <div class="field"><label for="adh-input">Current adherence (%)</label><input id="adh-input" type="number" min="0" max="100" step=".1" value="91.8"></div>
+        </div>
+        <div class="directive" id="adh-directive"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-1">
+      <div class="card">
+        <div class="card-title"><span>Fictional Case Builder</span><span>Demo only</span></div>
+        <div class="grid2">
+          <div class="field"><label for="lob">Line of business</label><select id="lob"><option>Example A Plan</option><option>Example B Plan</option></select></div>
+          <div class="field"><label for="category">Category</label><select id="category"><option>Access to service</option><option>Service quality</option><option>Communication</option><option>Transportation</option><option>Billing</option><option>Authorization</option></select></div>
+          <div class="field"><label for="provider">Provider / organization</label><input id="provider" class="phi-sensitive" value="Example Clinic"></div>
+          <div class="field"><label for="resolution">Requested resolution</label><input id="resolution" value="Timely follow-up"></div>
+        </div>
+        <div class="field"><label for="statement">Narrative — use fictional text only</label><textarea id="statement" class="phi-sensitive" placeholder="Example: A member requested a timely follow-up from an example provider."></textarea></div>
+        <div class="row">
+          <button class="btn" type="button" id="expand-btn">Expand shorthand</button>
+          <button class="btn" type="button" id="redact-btn">Redact demo text</button>
+          <button class="btn primary" type="button" id="generate-btn">Generate note</button>
+        </div>
+      </div>
+      <div class="card" id="case-output-card" hidden>
+        <div class="card-title"><span>Generated Note</span><button class="btn" type="button" id="copy-note">Copy</button></div>
+        <textarea id="formatted-note" class="phi-sensitive" readonly></textarea>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-2">
+      <div class="card">
+        <div class="card-title"><span>Communication Feed</span><span>Sample messages</span></div>
+        <div class="feed">
+          <div class="message"><div class="message-head"><strong>Team Lead</strong><span>13:10</span></div><p>Please review the example coaching request and confirm the action in this demo.</p></div>
+          <div class="message"><div class="message-head"><strong>WFM System</strong><span>11:32</span></div><p>Illustrative schedule exception: 18 minutes outside an example adherence target.</p></div>
+        </div>
+        <div class="field" style="margin-top:10px"><label for="reply">Reply draft</label><input id="reply" value="Acknowledged. The demo action has been completed."></div>
+        <button class="btn primary" type="button" id="copy-reply">Copy demo reply</button>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-3">
+      <div class="card">
+        <div class="card-title"><span>Training Tracker</span><button class="btn primary" type="button" id="add-training">Add session</button></div>
+        <table>
+          <thead><tr><th>Module</th><th>Hours</th><th>Status</th><th>Due</th></tr></thead>
+          <tbody id="training-body">
+            <tr><td>Example Policy Fundamentals</td><td>1.5</td><td>Complete</td><td>Sample date</td></tr>
+            <tr><td>Example Escalation Routing</td><td>2.0</td><td>In progress</td><td>Sample date</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-4">
+      <div class="card">
+        <div class="card-title"><span>Documentation Dispatcher</span><span>Local demo</span></div>
+        <div class="row" style="margin-bottom:8px">
+          <button class="chip" type="button" data-insert="Example authorization status check">Authorization check</button>
+          <button class="chip" type="button" data-insert="Transportation issue follow-up">Transportation</button>
+          <button class="chip" type="button" data-insert="Provider transfer within network">Provider transfer</button>
+          <button class="chip" type="button" data-insert="Billing dispute documentation">Billing dispute</button>
+        </div>
+        <textarea id="dispatch-draft" class="phi-sensitive" placeholder="Enter fictional demo text only."></textarea>
+        <div class="row" style="justify-content:flex-end;margin-top:8px">
+          <button class="btn" type="button" id="dispatch-expand">Expand shorthand</button>
+          <button class="btn primary" type="button" id="dispatch-copy">Copy dispatch</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal-backdrop" id="lookup-modal" role="dialog" aria-modal="true" aria-labelledby="lookup-title">
+    <div class="card modal">
+      <div class="card-title"><span id="lookup-title">Demo Record Lookup</span><button class="btn" type="button" id="lookup-close">Close</button></div>
+      <div class="field"><label for="lookup-id">Fictional record ID</label><input id="lookup-id" value="DEMO-001"></div>
+      <button class="btn primary" type="button" id="lookup-search">Search demo data</button>
+      <p id="lookup-result" style="margin-top:10px;color:var(--muted)">No real records are accessible.</p>
+    </div>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+
+  <script>
+    const $ = (selector, scope = document) => scope.querySelector(selector);
+    const $$ = (selector, scope = document) => [...scope.querySelectorAll(selector)];
+
+    function toast(message) {
+      const el = $("#toast");
+      el.textContent = message;
+      el.style.display = "block";
+      clearTimeout(toast.timer);
+      toast.timer = setTimeout(() => el.style.display = "none", 2200);
+    }
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        const area = document.createElement("textarea");
+        area.value = text;
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand("copy");
+        area.remove();
+      }
+      toast("Copied");
+    }
+
+    function switchPanel(index) {
+      $$(".tab").forEach((tab, i) => tab.classList.toggle("active", i === index));
+      $$(".panel").forEach((panel, i) => panel.classList.toggle("active", i === index));
+    }
+    $$(".tab").forEach(tab => tab.addEventListener("click", () => switchPanel(Number(tab.dataset.panel))));
+
+    setInterval(() => {
+      $("#clock").textContent = new Date().toLocaleTimeString("en-US", { hour12: false, timeZone: "America/Los_Angeles" }) + " PT";
+    }, 1000);
+
+    $("#ack-alert").addEventListener("click", () => {
+      $(".ticker").hidden = true;
+    });
+
+    $("#shield-btn").addEventListener("click", () => {
+      const active = $(".phi-sensitive")?.classList.toggle("blurred");
+      $$(".phi-sensitive").forEach(el => el.classList.toggle("blurred", active));
+      $("#shield-btn").textContent = `Privacy Shield: ${active ? "On" : "Off"}`;
+    });
+
+    $("#purge-btn").addEventListener("click", () => {
+      if (!window.confirm("Clear all values entered in this demo?")) return;
+      $$(".panel textarea").forEach(el => el.value = "");
+      $$(".panel input").forEach(el => {
+        if (!["elapsed", "adh-input", "lob", "lookup-id"].includes(el.id)) el.value = "";
+      });
+      resetHold();
+      resetAcw();
+      resetAux();
+      toast("Demo values cleared");
+    });
+
+    const timers = {
+      holdRemaining: 120, hold: null, acw: 0, acwTimer: null,
+      auxRemaining: 300, aux: null
+    };
+    function renderHold() {
+      const m = String(Math.floor(timers.holdRemaining / 60)).padStart(2, "0");
+      const s = String(timers.holdRemaining % 60).padStart(2, "0");
+      $("#hold-digits").textContent = `${m}:${s}`;
+    }
+    function playTone() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.frequency.value = 880;
+        gain.gain.setValueAtTime(.08, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + .25);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(); osc.stop(ctx.currentTime + .25);
+      } catch {}
+    }
+    function startHold() {
+      if (timers.hold) return;
+      $("#timer-status").textContent = "Hold timer active";
+      timers.hold = setInterval(() => {
+        timers.holdRemaining = Math.max(0, timers.holdRemaining - 1);
+        renderHold();
+        if (timers.holdRemaining === 15) {
+          $("#hold-digits").classList.add("warning");
+          playTone();
+        }
+        if (timers.holdRemaining === 0) {
+          clearInterval(timers.hold); timers.hold = null;
+          playTone();
+          window.alert("The hold timer reached zero. This is a demo reminder.");
+        }
+      }, 1000);
+    }
+    function pauseHold() { clearInterval(timers.hold); timers.hold = null; $("#timer-status").textContent = "Timer paused"; }
+    function resetHold() { pauseHold(); timers.holdRemaining = 120; $("#hold-digits").classList.remove("warning"); renderHold(); $("#timer-status").textContent = "Ready"; }
+
+    function renderAcw() {
+      const m = String(Math.floor(timers.acw / 60)).padStart(2, "0");
+      const s = String(timers.acw % 60).padStart(2, "0");
+      $("#acw-digits").textContent = `${m}:${s}`;
+    }
+    function startAcw() { if (timers.acwTimer) return; timers.acwTimer = setInterval(() => { timers.acw++; renderAcw(); }, 1000); }
+    function pauseAcw() { clearInterval(timers.acwTimer); timers.acwTimer = null; }
+    function resetAcw() { pauseAcw(); timers.acw = 0; renderAcw(); }
+
+    function renderAux() {
+      const m = String(Math.floor(timers.auxRemaining / 60)).padStart(2, "0");
+      const s = String(timers.auxRemaining % 60).padStart(2, "0");
+      $("#aux-digits").textContent = `${m}:${s}`;
+    }
+    function startAux() {
+      if (timers.aux) return;
+      timers.aux = setInterval(() => {
+        timers.auxRemaining = Math.max(0, timers.auxRemaining - 1);
+        renderAux();
+        if (timers.auxRemaining === 0) { clearInterval(timers.aux); timers.aux = null; playTone(); toast("Custom timer complete"); }
+      }, 1000);
+    }
+    function pauseAux() { clearInterval(timers.aux); timers.aux = null; }
+    function resetAux() { pauseAux(); timers.auxRemaining = 300; renderAux(); }
+
+    $$("[data-timer-action]").forEach(button => button.addEventListener("click", () => {
+      const action = button.dataset.timerAction;
+      if (action === "hold-start") startHold();
+      if (action === "hold-pause") pauseHold();
+      if (action === "hold-reset") resetHold();
+      if (action === "acw-start") startAcw();
+      if (action === "acw-pause") pauseAcw();
+      if (action === "acw-reset") resetAcw();
+      if (action === "aux-start") startAux();
+      if (action === "aux-pause") pauseAux();
+      if (action === "aux-set") {
+        const value = window.prompt("Minutes for custom timer:", "5");
+        if (value !== null && Number.isFinite(Number(value)) && Number(value) >= 0) {
+          pauseAux(); timers.auxRemaining = Math.floor(Number(value) * 60); renderAux();
+        }
+      }
+    }));
+
+    function calculateAdherence() {
+      const elapsed = Math.min(8, Math.max(.5, Number($("#elapsed").value) || 4.5));
+      const current = Math.min(100, Math.max(0, Number($("#adh-input").value) || 0));
+      const minutes = elapsed * 60;
+      const target = 93;
+      const deficit = current < target;
+      $("#adh-status").textContent = deficit ? "Below target" : "On target";
+      $("#adh-status").style.color = deficit ? "var(--red)" : "var(--green)";
+      if (!deficit) {
+        const allowance = Math.floor(((current - target) / 100) * minutes);
+        $("#adh-directive").innerHTML = `<strong>Protected:</strong> The illustrative average is above target. Remaining sample allowance: <strong>${allowance} minutes</strong>.`;
+      } else {
+        const inTargetMinutes = current / 100 * minutes;
+        const cleanMinutes = Math.ceil((target / 100 * minutes - inTargetMinutes) / (1 - target / 100));
+        $("#adh-directive").innerHTML = `<strong style="color:var(--red)">Recovery action:</strong> This simplified model requires approximately <strong>${Math.max(0, cleanMinutes)} consecutive on-target minutes</strong> to reach the sample 93% benchmark.`;
+      }
+    }
+    $("#elapsed").addEventListener("input", calculateAdherence);
+    $("#adh-input").addEventListener("input", calculateAdherence);
+    calculateAdherence();
+
+    const shorthand = {
+      pcp: "primary care provider", pcp2: "primary care provider",
+      tar: "authorization request", auth: "authorization",
+      nemt: "non-emergency transportation", dme: "durable medical equipment",
+      mbr: "person", dob: "date of birth", cin: "example record identifier"
+    };
+    function expand(text) {
+      return String(text).replace(/\b(pcp|tar|auth|nemt|dme|mbr|dob|cin)\b/gi, word => shorthand[word.toLowerCase()] || word)
+        .replace(/\s+/g, " ").trim()
+        .replace(/^./, char => char.toUpperCase());
+    }
+    function redact(text) {
+      return String(text)
+        .replace(/\b\d{3}[- ]?\d{2}[- ]?\d{4}\b/g, "[REDACTED]")
+        .replace(/\b\d{3}[-.) ]?\d{3}[-. ]?\d{4}\b/g, "[REDACTED PHONE]")
+        .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[REDACTED EMAIL]")
+        .replace(/\b(?:\d{1,2}[/-]){2}\d{2,4}\b/g, "[REDACTED DATE]");
+    }
+    $("#expand-btn").addEventListener("click", () => { $("#statement").value = expand($("#statement").value); toast("Shorthand expanded"); });
+    $("#redact-btn").addEventListener("click", () => { $("#statement").value = redact($("#statement").value); toast("Demo text redacted"); });
+    $("#generate-btn").addEventListener("click", () => {
+      const statement = redact(expand($("#statement").value));
+      if (!statement) { toast("Enter fictional narrative text"); return; }
+      const note = [
+        "FICTIONAL OPERATIONS CASE",
+        `Audit stamp: ${new Date().toISOString()}`,
+        `Line of business: ${$("#lob").value}`,
+        `Category: ${$("#category").value}`,
+        `Organization: ${redact($("#provider").value)}`,
+        `Narrative: ${statement}`,
+        `Requested resolution: ${redact($("#resolution").value)}`
+      ].join("\n");
+      $("#formatted-note").value = note;
+      $("#case-output-card").hidden = false;
+      toast("Demo case generated");
+    });
+    $("#copy-note").addEventListener("click", () => copyText($("#formatted-note").value));
+
+    $("#copy-reply").addEventListener("click", () => copyText($("#reply").value));
+    $$("[data-insert]").forEach(button => button.addEventListener("click", () => {
+      const draft = $("#dispatch-draft");
+      draft.value = `${draft.value}${draft.value ? " " : ""}${button.dataset.insert}`;
+    }));
+    $("#dispatch-expand").addEventListener("click", () => { $("#dispatch-draft").value = expand(redact($("#dispatch-draft").value)); });
+    $("#dispatch-copy").addEventListener("click", () => copyText($("#dispatch-draft").value));
+
+    $("#add-training").addEventListener("click", () => {
+      const title = window.prompt("Fictional module title:", "Example Compliance Review");
+      if (!title) return;
+      const hours = window.prompt("Hours:", "1.0");
+      const row = document.createElement("tr");
+      const values = [title, `${hours || "1.0"}h`, "Logged", "Sample date"];
+      values.forEach(value => { const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell); });
+      $("#training-body").appendChild(row);
+    });
+
+    $("#lookup-btn").addEventListener("click", () => $("#lookup-modal").classList.add("open"));
+    $("#lookup-close").addEventListener("click", () => $("#lookup-modal").classList.remove("open"));
+    $("#lookup-modal").addEventListener("click", event => { if (event.target === $("#lookup-modal")) $("#lookup-modal").classList.remove("open"); });
+    $("#lookup-search").addEventListener("click", () => {
+      const id = $("#lookup-id").value.trim();
+      $("#lookup-result").textContent = id === "DEMO-001"
+        ? "DEMO-001 — Fictional sample record. Status: demonstration only."
+        : "No matching fictional record.";
+    });
+  </script>
+</body>
+</html>
