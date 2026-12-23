@@ -1,0 +1,3142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Operations HUD — In-Memory Preview</title>
+<link rel="icon" href="data:,">
+<style>
+:root{
+  --bg-main:#030712; --bg-card:#0b1528; --bg-panel:#0f1c36; --border:#1b2d54;
+  --text-primary:#f8fafc; --text-secondary:#94a3b8; --muted:#64748b;
+  --cyan:#00e5ff; --emerald:#10b981; --amber:#f59e0b; --red:#ef4444;
+  --blue:#2563eb; --purple:#8b5cf6; --jot-blue:#0a7cff; --radius:8px;
+}
+body.high-contrast{
+  --bg-main:#000000; --bg-card:#060c18; --bg-panel:#091426; --border:#38bdf8;
+  --text-primary:#ffffff; --text-secondary:#e2e8f0; --muted:#cbd5e1;
+}
+*{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}
+body{
+  background:var(--bg-main);color:var(--text-primary);
+  height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;
+  font-size:13px;
+  padding-top:env(safe-area-inset-top);
+  padding-bottom:env(safe-area-inset-bottom);
+  padding-left:env(safe-area-inset-left);
+  padding-right:env(safe-area-inset-right);
+}
+body.density-compact{font-size:12px;}
+body.density-compact .card{padding:8px}
+body.density-compact .fwin-body{padding:6px}
+body.density-compact .event-item,body.density-compact .need-item{padding:5px}
+body.density-compact .timer-box{padding:5px}
+body.density-compact .card-header-row{margin-bottom:5px;padding-bottom:3px}
+body.view-focus .tab-panel{align-items:center;}
+body.view-focus .tab-panel > .card{width:100%;max-width:960px;font-size:13.5px;}
+body.view-focus .sys-header .hud-sub-hide{display:none;}
+body.view-wide .tab-panel{display:none;}
+body.view-wide .tab-panel.active{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:10px;}
+body.view-wide #panel-timers > .card:first-child,
+body.view-wide #panel-grievance > .card:first-child,
+body.view-wide #panel-comms > .card:first-child,
+body.view-wide #panel-dispatch > .card:first-child{grid-column:1 / -1;}
+@media(max-width:1100px){body.view-wide .tab-panel.active{grid-template-columns:1fr;}}
+
+.card,.fwin,.jot-hub,.modal,.dispatch-btn,.btn-mini,.chip,.event-item,.prep-section,.timer-box,.adh-metric,.need-item,.kpi-card,.channel-pill,.due-box{border-radius:var(--radius)}
+.hidden{display:none!important}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--cyan);outline-offset:1px;}
+
+/* Banner */
+.alert-banner{background:linear-gradient(90deg,#7f1d1d,#991b1b,#7f1d1d);border-bottom:2px solid var(--red);padding:6px 12px;display:flex;justify-content:space-between;align-items:center;font-size:.78rem;font-weight:800;color:#fff;flex-shrink:0;gap:8px;flex-wrap:wrap;}
+.alert-banner.info-mode{background:linear-gradient(90deg,#0c2d48,#103f64,#0c2d48);border-bottom-color:var(--cyan);}
+.alert-banner.hidden{display:none;}
+.ticker-flash{display:inline-block;background:var(--red);color:#fff;padding:2px 6px;border-radius:3px;margin-right:4px;animation:blink 1s infinite;font-size:.66rem;font-weight:800;}
+.alert-banner.info-mode .ticker-flash{background:var(--blue);animation:none;}
+.ticker-live{display:inline-block;background:rgba(16,185,129,.22);border:1px solid var(--emerald);color:#6ee7b7;padding:2px 6px;border-radius:3px;font-size:.62rem;font-weight:800;white-space:nowrap;}
+.ticker-live.paused{background:rgba(245,158,11,.18);border-color:var(--amber);color:#fde68a;}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+@keyframes borderFlash{0%,100%{border-color:var(--red);box-shadow:0 0 12px rgba(239,68,68,.75)}50%{border-color:var(--amber);box-shadow:0 0 2px rgba(245,158,11,.2)}}
+
+/* Header */
+.sys-header{background:var(--bg-panel);border-bottom:2px solid var(--border);padding:6px 12px;display:flex;justify-content:space-between;align-items:center;flex-shrink:0;gap:8px;flex-wrap:wrap;}
+.hud-brand{display:flex;align-items:center;gap:7px;font-weight:800;font-size:.82rem;letter-spacing:.3px;flex-wrap:wrap;}
+.sys-clock{font-family:monospace;background:#000;padding:3px 7px;border-radius:4px;color:var(--emerald);border:1px solid var(--border);font-size:.78rem;}
+.status-dot{width:8px;height:8px;border-radius:50%;background:var(--emerald);display:inline-block;box-shadow:0 0 8px var(--emerald);flex-shrink:0;}
+.status-dot.warn{background:var(--amber);box-shadow:0 0 8px var(--amber);}
+.lob-lock-pill{font-size:.65rem;font-weight:800;background:rgba(16,185,129,.16);border:1px solid var(--emerald);color:var(--emerald);padding:2px 6px;border-radius:4px;white-space:nowrap;}
+.role-pill{font-size:.66rem;font-weight:800;background:rgba(139,92,246,.2);border:1px solid var(--purple);color:#ddd6fe;padding:4px 8px;border-radius:4px;cursor:pointer;white-space:nowrap;}
+.role-pill.admin{background:rgba(245,158,11,.2);border-color:var(--amber);color:#fde68a;}
+.save-pill,.sync-pill{font-size:.65rem;font-family:monospace;color:var(--text-secondary);background:#040813;border:1px solid var(--border);padding:3px 7px;border-radius:4px;white-space:nowrap;cursor:pointer;}
+.save-pill.warn,.sync-pill.warn{border-color:var(--amber);color:#fde68a;}
+.save-pill.error{border-color:var(--red);color:#fca5a5;}
+.sync-pill.ok{border-color:rgba(16,185,129,.55);color:#6ee7b7;}
+.header-right{display:flex;align-items:center;gap:5px;flex-wrap:wrap;}
+
+/* Member bar */
+.member-bar{background:#07101f;border-bottom:1px solid var(--border);padding:5px 12px;display:flex;align-items:center;gap:8px;flex-shrink:0;overflow-x:auto;}
+.member-tabs{display:flex;gap:4px;}
+.member-tab{background:#0b1628;border:1px solid var(--border);border-radius:5px;padding:6px 10px;font-size:.73rem;font-weight:700;cursor:pointer;color:var(--text-secondary);white-space:nowrap;display:flex;align-items:center;gap:5px;}
+.member-tab.active{background:linear-gradient(135deg,rgba(37,99,235,.35),rgba(0,229,255,.2));color:#fff;border-color:var(--cyan);}
+.member-tab .badge{background:var(--amber);color:#001222;font-size:.62rem;padding:0 5px;border-radius:6px;font-weight:900;}
+.member-cap-pill{font-size:.64rem;font-family:monospace;color:var(--cyan);background:#040813;border:1px solid var(--border);padding:3px 7px;border-radius:4px;white-space:nowrap;}
+.mbr-capture{display:flex;gap:5px;align-items:center;margin-left:auto;}
+.mbr-capture input{padding:5px 7px;font-size:.72rem;background:#040813;border:1px solid var(--border);color:#fff;border-radius:4px;width:112px;}
+.mbr-capture input::placeholder{color:#64748b;}
+.mbr-capture button{font-size:.67rem;padding:5px 8px;white-space:nowrap;}
+
+/* Nav */
+.nav-tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;background:rgba(9,15,29,.95);padding:5px 8px;border-bottom:1px solid var(--border);flex-shrink:0;}
+.tab-btn{background:transparent;color:var(--text-secondary);padding:9px 4px;font-size:.73rem;border-radius:6px;text-align:center;cursor:pointer;border:1px solid transparent;font-weight:800;display:flex;align-items:center;justify-content:center;gap:5px;position:relative;}
+.tab-btn.active{background:linear-gradient(135deg,rgba(37,99,235,.35),rgba(0,229,255,.2));color:#fff;border-color:var(--cyan);}
+.tab-btn:hover{color:#fff;}
+.nav-badge{background:var(--red);color:#fff;font-size:.6rem;font-weight:900;padding:1px 5px;border-radius:999px;min-width:17px;text-align:center;}
+
+/* Workspace */
+.workspace{display:flex;flex-grow:1;overflow:hidden;position:relative;}
+.tab-panel{display:none;width:100%;height:100%;overflow-y:auto;padding:12px;flex-direction:column;gap:10px;-webkit-overflow-scrolling:touch;}
+.tab-panel.active{display:flex;}
+
+.card{background:var(--bg-card);border:1px solid var(--border);border-radius:8px;padding:13px;box-shadow:0 4px 20px rgba(0,0,0,.4);}
+.card-header-row{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:6px;margin-bottom:9px;gap:8px;flex-wrap:wrap;}
+.card-title{font-size:.76rem;font-weight:800;text-transform:uppercase;color:var(--cyan);letter-spacing:.5px;}
+
+/* Scorecard, Timers, Forms, Buttons, Modals, Bots */
+.scorecard-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;}
+@media(max-width:980px){.scorecard-grid{grid-template-columns:1fr;}}
+.kpi-card{background:#070e1d;border:1px solid #182c52;padding:10px;display:flex;flex-direction:column;gap:6px;}
+.kpi-head{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;}
+.kpi-label{font-size:.67rem;font-weight:800;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.4px;}
+.kpi-badge{font-size:.62rem;font-weight:800;padding:2px 6px;border-radius:3px;border:1px solid var(--emerald);color:var(--emerald);background:rgba(16,185,129,.12);white-space:nowrap;}
+.kpi-badge.warn{border-color:var(--amber);color:var(--amber);background:rgba(245,158,11,.12);}
+.kpi-badge.bad{border-color:var(--red);color:var(--red);background:rgba(239,68,68,.12);}
+.grade-pill{display:inline-flex;align-items:center;gap:4px;font-family:monospace;font-size:.7rem;font-weight:900;padding:2px 7px;border-radius:4px;border:1px solid var(--emerald);color:#6ee7b7;background:rgba(16,185,129,.16);white-space:nowrap;}
+.grade-pill.warn{border-color:var(--amber);color:#fde68a;background:rgba(245,158,11,.16);}
+.grade-pill.bad{border-color:var(--red);color:#fca5a5;background:rgba(239,68,68,.16);}
+.kpi-big{font-size:1.55rem;font-weight:900;font-family:monospace;line-height:1.1;}
+.kpi-sub{font-size:.7rem;color:var(--text-secondary);line-height:1.35;}
+.progress-track{width:100%;height:8px;background:#030712;border:1px solid var(--border);border-radius:4px;overflow:hidden;}
+.progress-fill{height:100%;background:var(--emerald);transition:width .25s ease,background .25s ease;}
+.i3s-list{display:flex;flex-direction:column;gap:5px;max-height:185px;overflow-y:auto;padding-right:2px;}
+.i3s-item{display:flex;align-items:flex-start;gap:7px;font-size:.72rem;color:#cbd5e1;background:#0b1628;border:1px solid rgba(27,45,84,.8);border-radius:4px;padding:6px 7px;cursor:pointer;}
+.i3s-item input{width:auto;margin-top:2px;transform:scale(1.1);}
+.i3s-item .pts{margin-left:auto;font-family:monospace;color:var(--cyan);font-weight:800;white-space:nowrap;}
+.i3s-item.checked{border-color:rgba(16,185,129,.55);background:rgba(16,185,129,.1);}
+.shift-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#071022;border:1px solid #182c52;border-radius:6px;padding:8px 10px;margin-top:8px;font-size:.74rem;}
+.channel-strip{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px;}
+.channel-pill{background:#070e1d;border:1px solid var(--border);color:var(--text-secondary);font-size:.7rem;font-weight:700;padding:5px 9px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;}
+.channel-pill:hover,.channel-pill.active{border-color:var(--cyan);color:#fff;background:rgba(0,229,255,.12);}
+.channel-note{font-size:.7rem;color:var(--text-secondary);margin-bottom:8px;padding:5px 8px;background:#070e1d;border-left:3px solid var(--cyan);border-radius:0 4px 4px 0;}
+.timers-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px;}
+@media(max-width:760px){.timers-grid{grid-template-columns:1fr;}}
+.timer-box{background:#070e1d;border:1px solid var(--border);border-radius:6px;padding:10px;text-align:center;transition:border-color .2s;}
+.timer-box.alert-flash{animation:borderFlash .8s infinite;}
+.timer-title{font-size:.7rem;color:var(--text-secondary);text-transform:uppercase;font-weight:700;}
+.timer-digits{font-size:1.6rem;font-weight:900;font-family:monospace;color:var(--cyan);margin:4px 0;}
+.timer-digits.warning{color:var(--red);animation:blink .7s infinite;}
+.softphone-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#081022;border:1px solid #182c52;border-radius:6px;padding:7px 10px;margin-bottom:8px;font-size:.74rem;}
+.softphone-status{display:flex;align-items:center;gap:6px;font-weight:800;}
+.softphone-dot{width:8px;height:8px;border-radius:50%;background:var(--emerald);display:inline-block;}
+.softphone-dot.hold{background:var(--red);animation:blink .8s infinite;box-shadow:0 0 8px var(--red);}
+.btn-row{display:flex;gap:5px;justify-content:center;margin-top:5px;flex-wrap:wrap;}
+.btn-mini{padding:5px 9px;font-size:.69rem;font-weight:800;border-radius:4px;cursor:pointer;border:1px solid var(--border);background:var(--bg-panel);color:#fff;}
+.btn-mini:hover{border-color:var(--cyan);}
+.btn-mini.green{background:#065f46;color:#6ee7b7;border-color:#059669;}
+.btn-mini.red{background:#7f1d1d;color:#fca5a5;border-color:#dc2626;}
+.btn-mini.amber{background:#78350f;color:#fde68a;border-color:#d97706;}
+.adherence-telemetry{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;}
+.adh-metric{background:#070e1d;padding:9px;border-radius:6px;border:1px solid #182c52;text-align:center;}
+.adh-val{font-size:1.6rem;font-weight:900;font-family:monospace;}
+.adh-target{font-size:.7rem;color:var(--text-secondary);display:block;margin-bottom:3px;font-weight:700;}
+.due-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0;}
+@media(max-width:860px){.due-grid{grid-template-columns:repeat(2,1fr);}}
+.due-box{background:#070e1d;border:1px solid #182c52;padding:8px;font-size:.7rem;}
+.due-box .db-lbl{color:var(--text-secondary);font-weight:700;text-transform:uppercase;font-size:.62rem;}
+.due-box .db-val{color:var(--cyan);font-family:monospace;font-weight:800;margin-top:2px;font-size:.78rem;}
+.form-grid-2{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:7px;}
+@media(max-width:700px){.form-grid-2{grid-template-columns:1fr;}}
+input,select,textarea{width:100%;background:#040813;border:1px solid var(--border);color:#fff;padding:8px 10px;font-size:.82rem;border-radius:5px;outline:none;}
+input:focus,select:focus,textarea:focus{border-color:var(--cyan);}
+select:disabled{opacity:.88;cursor:not-allowed;}
+input[readonly]{opacity:.92;cursor:text;}
+textarea{resize:vertical;line-height:1.45;}
+.draft-box{min-height:112px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.82rem;padding:10px;}
+.dispatch-btn{padding:7px 11px;border-radius:5px;font-size:.74rem;font-weight:700;cursor:pointer;border:1px solid var(--border);background:var(--bg-card);color:#fff;display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:32px;}
+.dispatch-btn:hover{background:#162544;border-color:var(--cyan);}
+.dispatch-btn.primary{background:var(--blue);border-color:var(--cyan);}
+.dispatch-btn.emerald{background:#065f46;border-color:var(--emerald);color:#d1fae5;}
+.dispatch-btn.amber{background:#78350f;border-color:var(--amber);color:#fef3c7;}
+.dispatch-btn.purge{background:rgba(239,68,68,.25);border-color:var(--red);color:#fca5a5;}
+.dispatch-btn.purge:hover{background:var(--red);color:#fff;}
+.dispatch-btn.small{padding:5px 8px;font-size:.7rem;min-height:28px;}
+.dispatch-btn.active-filter{background:rgba(0,229,255,.18);border-color:var(--cyan);color:#fff;}
+.dispatch-btn:disabled{opacity:.42;cursor:not-allowed;}
+.chip{background:#070e1c;border:1px solid var(--border);font-size:.72rem;color:#e2e8f0;padding:5px 9px;border-radius:4px;cursor:pointer;display:inline-block;margin-right:5px;margin-bottom:5px;}
+.chip:hover,.chip.active{border-color:var(--cyan);color:#fff;background:rgba(0,229,255,.14);}
+.brain-bar{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap;}
+.brain-bar input{flex:1;min-width:180px;}
+.brain-results{display:flex;flex-direction:column;gap:7px;margin-bottom:10px;}
+.brain-hit,.kb-item{background:#061326;border:1px solid var(--border);border-radius:6px;padding:10px;font-size:.76rem;line-height:1.45;}
+.brain-hit{border-color:var(--cyan);}
+.kb-item{margin-bottom:6px;background:#081022;}
+.kb-head{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;}
+.kb-title{font-weight:800;color:var(--cyan);font-size:.82rem;}
+.kb-tag{font-size:.63rem;font-weight:800;background:rgba(139,92,246,.2);border:1px solid var(--purple);color:#ddd6fe;padding:1px 6px;border-radius:3px;}
+.kb-quote{background:#09182f;border-left:3px solid var(--emerald);padding:6px 8px;margin:5px 0;color:#d1fae5;font-size:.75rem;line-height:1.45;}
+.kb-script{background:#0b132b;border-left:3px solid var(--amber);padding:6px 8px;margin:5px 0;color:#fef3c7;font-size:.75rem;line-height:1.45;}
+.kb-url{color:var(--text-secondary);font-size:.68rem;word-break:break-all;}
+.kb-url a{color:var(--cyan);}
+.kb-actions{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;}
+.member-detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+@media(max-width:900px){.member-detail-grid{grid-template-columns:1fr;}}
+.need-item{background:#0b1628;border-left:3px solid var(--amber);border-radius:4px;padding:7px 9px;margin-bottom:5px;font-size:.76rem;display:flex;justify-content:space-between;align-items:center;gap:6px;}
+.need-item.done{opacity:.6;border-left-color:var(--emerald);text-decoration:line-through;}
+.event-item{background:#0b1628;border:1px solid var(--border);border-radius:6px;padding:9px;margin-bottom:6px;}
+.event-item.routed{border-color:rgba(16,185,129,.6);background:rgba(16,185,129,.06);}
+.event-item .ev-head{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;}
+.event-item .ev-code{font-family:monospace;color:var(--cyan);font-weight:800;font-size:.76rem;}
+.event-item .ev-route{font-size:.72rem;color:var(--text-secondary);margin-top:3px;}
+.checklist{display:grid;grid-template-columns:1fr 1fr;gap:4px 8px;margin-top:6px;font-size:.73rem;}
+.checklist label{display:flex;align-items:center;gap:5px;cursor:pointer;}
+.checklist input{width:auto;padding:0;transform:scale(1.1);}
+.prep-section{background:#081022;border-left:3px solid var(--cyan);padding:8px 10px;border-radius:0 4px 4px 0;margin-bottom:6px;font-size:.76rem;line-height:1.45;}
+.prep-section strong{color:var(--cyan);}
+.access-table{width:100%;border-collapse:collapse;font-size:.75rem;}
+.access-table th{background:#070e1d;color:var(--cyan);padding:6px;border-bottom:1px solid var(--border);text-align:left;}
+.access-table td{padding:6px;border-bottom:1px solid rgba(27,45,84,.55);}
+.comm-item{background:#081022;border-left:3px solid var(--cyan);border-radius:0 6px 6px 0;padding:8px 10px;margin-bottom:6px;font-size:.76rem;line-height:1.45;}
+.comm-item.urgent{border-left-color:var(--red);background:#1b0c14;}
+.comm-item.reply{border-left-color:var(--emerald);background:#071b18;}
+.comm-item.wfm{border-left-color:var(--amber);background:#19150a;}
+.comm-meta{font-size:.66rem;color:var(--text-secondary);display:flex;justify-content:space-between;gap:8px;margin-bottom:3px;}
+.comms-controls{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;}
+.comms-controls input{flex:1;min-width:160px;padding:6px 8px;font-size:.75rem;}
+.lms-stats{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;}
+.lms-stat-pill{background:#070e1d;border:1px solid var(--border);border-radius:5px;padding:5px 10px;font-size:.72rem;font-weight:800;}
+.coaching-box{background:#081022;border:1px solid var(--border);border-radius:6px;padding:8px 10px;margin-top:6px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.75rem;}
+.coaching-box.completed{border-color:rgba(16,185,129,.6);background:rgba(16,185,129,.06);opacity:.8;}
+.hedis-row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:#081022;border:1px solid var(--border);border-radius:5px;padding:7px 9px;margin-bottom:5px;font-size:.76rem;}
+
+/* Bot Hub & Floating Windows */
+.jot-fab{position:fixed;bottom:calc(30px + env(safe-area-inset-bottom));right:calc(18px + env(safe-area-inset-right));width:56px;height:56px;border-radius:50%;background:var(--jot-blue);border:none;color:#fff;font-size:1.4rem;cursor:pointer;box-shadow:0 6px 22px rgba(10,124,255,.5);z-index:1100;display:flex;align-items:center;justify-content:center;transition:transform .15s;}
+.jot-fab:hover{transform:scale(1.06);}
+.jot-fab .fab-dot{position:absolute;top:0;right:0;min-width:18px;height:18px;padding:0 4px;border-radius:999px;background:var(--red);font-size:.62rem;font-weight:900;display:flex;align-items:center;justify-content:center;border:2px solid var(--bg-main);}
+.jot-hub{position:fixed;bottom:calc(96px + env(safe-area-inset-bottom));right:calc(18px + env(safe-area-inset-right));width:410px;max-width:calc(100vw - 24px);max-height:76dvh;background:var(--bg-card);border:1px solid var(--border);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.75);z-index:1150;display:none;flex-direction:column;overflow:hidden;}
+.jot-hub.open{display:flex;}
+.jot-hub-header{background:linear-gradient(135deg,#0a7cff,#00e5ff);padding:10px 14px;color:#001222;display:flex;justify-content:space-between;align-items:center;}
+.jot-hub-header h3{font-size:.86rem;font-weight:900;}
+.jot-hub-header .hub-controls{display:flex;gap:5px;}
+.jot-hub-header button{background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.35);color:#fff;width:28px;height:28px;border-radius:5px;cursor:pointer;font-size:.9rem;font-weight:800;}
+.hub-note{padding:6px 10px;font-size:.68rem;color:#cbd5e1;background:#07101f;border-bottom:1px solid var(--border);line-height:1.35;}
+.jot-hub-body{overflow-y:auto;padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:50dvh;}
+.bot-card{background:#070e1d;border:1px solid var(--border);border-radius:10px;padding:10px;cursor:pointer;display:flex;flex-direction:column;gap:4px;transition:border-color .15s;}
+.bot-card:hover{border-color:var(--cyan);}
+.bot-card.open{border-color:var(--emerald);background:#0a1a2e;}
+.bot-card.disabled{opacity:.55;}
+.bot-card .bot-icon{font-size:1.25rem;}
+.bot-card .bot-name{font-size:.75rem;font-weight:800;color:#fff;}
+.bot-card .bot-desc{font-size:.65rem;color:var(--text-secondary);line-height:1.35;}
+.bot-card .bot-tag{font-size:.58rem;padding:2px 5px;border-radius:3px;font-weight:800;align-self:flex-start;}
+.bot-tag.auto{background:rgba(16,185,129,.2);color:var(--emerald);border:1px solid var(--emerald);}
+.bot-tag.custom{background:rgba(139,92,246,.2);color:#ddd6fe;border:1px solid var(--purple);}
+.bot-tag.off{background:rgba(100,116,139,.3);color:var(--muted);border:1px solid var(--muted);}
+.bot-tag.pop{background:rgba(0,229,255,.16);color:var(--cyan);border:1px solid var(--cyan);}
+.jot-hub-footer{border-top:1px solid var(--border);padding:8px 10px;display:flex;gap:5px;flex-wrap:wrap;}
+.jot-hub-footer button{font-size:.68rem;padding:6px 8px;flex:1;min-width:74px;}
+.jot-hub-footer button.danger{color:#fca5a5;border-color:var(--red);}
+
+.fwin{position:fixed;background:var(--bg-card);border:1px solid var(--border);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.78);display:flex;flex-direction:column;z-index:1000;min-width:290px;min-height:220px;max-width:calc(100vw - 12px);max-height:calc(100dvh - 12px);overflow:hidden;}
+.fwin.focused{box-shadow:0 12px 40px rgba(10,124,255,.42);border-color:var(--cyan);}
+.fwin.collapsed{height:auto!important;min-height:0;}
+.fwin.collapsed .fwin-body,.fwin.collapsed .fwin-actions,.fwin.collapsed .fwin-footer,.fwin.collapsed .fwin-resize{display:none;}
+.fwin-header{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:linear-gradient(135deg,#0a7cff,#0f1c36);user-select:none;touch-action:none;font-size:.77rem;font-weight:800;gap:6px;color:#fff;cursor:grab;}
+.fwin-header:active{cursor:grabbing;}
+.fwin-controls{display:flex;gap:4px;}
+.fwin-btn{background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.3);color:#fff;width:26px;height:24px;border-radius:4px;cursor:pointer;font-size:.75rem;line-height:1;display:flex;align-items:center;justify-content:center;}
+.fwin-body{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:7px;font-size:.78rem;-webkit-overflow-scrolling:touch;}
+.fwin-actions{display:flex;gap:4px;flex-wrap:wrap;padding:5px 8px;border-top:1px solid var(--border);background:#071022;}
+.fwin-actions button{font-size:.64rem;padding:4px 6px;}
+.fwin-footer{border-top:1px solid var(--border);padding:8px;display:flex;flex-direction:column;gap:5px;}
+.fwin-footer .input-row{display:flex;gap:5px;}
+.fwin-footer input{flex:1;font-size:.78rem;padding:7px 9px;border-radius:6px;}
+.fwin-resize{position:absolute;right:2px;bottom:2px;width:20px;height:20px;cursor:nwse-resize;touch-action:none;opacity:.65;font-size:12px;line-height:20px;text-align:center;user-select:none;color:var(--cyan);}
+.msg-bot{background:#091224;border:1px solid #1b2d54;border-radius:10px;padding:8px 10px;line-height:1.45;align-self:flex-start;max-width:96%;}
+.msg-user{background:#0b2545;border:1px solid #1e4d8c;border-radius:10px;padding:8px 10px;align-self:flex-end;max-width:92%;line-height:1.45;}
+.msg-meta{font-size:.63rem;color:var(--text-secondary);margin-bottom:3px;display:flex;justify-content:space-between;gap:6px;}
+.mock-badge{display:inline-block;background:rgba(245,158,11,.2);border:1px solid var(--amber);color:var(--amber);font-size:.58rem;padding:0 4px;border-radius:3px;margin-right:4px;font-weight:800;}
+
+.credit-bar{background:#050b16;border-top:1px solid var(--border);padding:4px 12px;display:flex;justify-content:space-between;align-items:center;font-size:.67rem;color:var(--text-secondary);flex-shrink:0;gap:8px;flex-wrap:wrap;}
+.credit-bar button{background:none;border:none;color:var(--cyan);font-size:.67rem;font-weight:700;cursor:pointer;text-decoration:underline;padding:0;}
+.toast-wrap{position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:2500;display:flex;flex-direction:column;gap:4px;align-items:center;pointer-events:none;max-width:94vw;}
+.toast{background:var(--bg-panel);border:1px solid var(--cyan);color:#fff;padding:8px 14px;border-radius:6px;font-size:.76rem;font-weight:700;box-shadow:0 4px 20px rgba(0,0,0,.65);text-align:center;}
+.toast.error{border-color:var(--red);color:#fca5a5;}
+.toast.warn{border-color:var(--amber);color:#fde68a;}
+.modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:1500;display:none;align-items:center;justify-content:center;padding:16px;}
+.modal-backdrop.show{display:flex;}
+.modal{background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:16px;max-width:680px;width:100%;max-height:88dvh;overflow-y:auto;box-shadow:0 8px 40px rgba(0,0,0,.85);}
+.modal h3{font-size:.92rem;color:var(--cyan);margin-bottom:10px;}
+.modal label.fld-lbl{display:block;font-size:.72rem;font-weight:700;color:var(--text-secondary);margin:7px 0 3px;}
+.modal .modal-actions{display:flex;justify-content:flex-end;gap:6px;margin-top:12px;flex-wrap:wrap;}
+body.privacy-shield-active .phi-sensitive{filter:blur(5px)!important;user-select:none!important;}
+.idle-lock{position:fixed;inset:0;background:rgba(3,7,18,.95);z-index:3000;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#fff;}
+.idle-lock.show{display:flex;}
+.scrub-report{background:#081022;border:1px solid var(--border);border-radius:6px;padding:8px;font-family:monospace;font-size:.74rem;max-height:220px;overflow-y:auto;}
+.scrub-row{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px dashed rgba(27,45,84,.5);}
+.scrub-row .sr-val{color:var(--emerald);}
+.scrub-row .sr-ts{color:var(--text-secondary);font-size:.66rem;}
+.lms-table{width:100%;border-collapse:collapse;font-size:.76rem;text-align:left;}
+.lms-table th{background:#070e1d;color:var(--cyan);padding:6px;border-bottom:1px solid var(--border);}
+.lms-table td{padding:6px;border-bottom:1px solid rgba(27,45,84,.55);}
+.help-list{font-size:.76rem;line-height:1.6;color:var(--text-secondary);}
+.help-list li{margin-bottom:5px;margin-left:16px;}
+.help-list code{background:#040813;color:var(--cyan);padding:1px 5px;border-radius:3px;font-size:.72rem;}
+#printableAudit{display:none;}
+@media print{
+  body{background:#fff!important;color:#000!important;height:auto!important;overflow:visible!important;}
+  .alert-banner,.sys-header,.nav-tabs,.member-bar,.jot-fab,.jot-hub,.fwin,.toast-wrap,.modal-backdrop,.idle-lock,.credit-bar,.btn-row,.workspace,button,input,select{display:none!important;}
+  #printableAudit{display:block!important;font-size:.85rem;color:#000!important;padding:16px;}
+}
+@media(max-width:768px){.nav-tabs{grid-template-columns:repeat(3,1fr);}.jot-hub{width:calc(100vw - 24px);right:12px;}.mbr-capture{margin-left:0;}}
+</style>
+</head>
+<body>
+
+<div class="alert-banner" id="supervisorAlertBanner">
+  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1;">
+    <span class="ticker-flash" id="tickerBadge">🚨 SUP URGENT</span>
+    <span class="ticker-live" id="livePollStatus">● LIVE 15s</span>
+    <span id="tickerText">SAMPLE TEAM LEAD: "Review the example schedule state and sample coaching reminder."</span>
+  </div>
+  <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
+    <button type="button" class="dispatch-btn small" id="pollToggleBtn" onclick="toggleLivePolling()">⏸ Stream</button>
+    <button type="button" class="dispatch-btn small" onclick="nextSimulatedAlert()">↻ Next</button>
+    <button type="button" class="dispatch-btn primary small" onclick="aiSummarizeSupervisorAlert()">🤖 AI Summary</button>
+    <button type="button" class="dispatch-btn small" onclick="ackSupervisorAlert()">✓ Ack</button>
+  </div>
+</div>
+
+<header class="sys-header">
+  <div class="hud-brand">
+    <span class="status-dot" id="hudStatusDot"></span>
+    <span>OPERATIONS HUD // PREVIEW BUILD</span>
+    <span class="lob-lock-pill">DEMO ONLY</span>
+    <span class="sys-clock" id="clock">--:--:-- PST</span>
+
+    <button type="button" class="sync-pill" id="syncStatusPill" title="Preview runtime status" onclick="openHealthModal()">📡 Sync: Disabled</button>
+  </div>
+  <div class="header-right">
+    <button type="button" class="dispatch-btn small" id="undoBtn" onclick="undoLast()" disabled>↶ Undo</button>
+    <button type="button" class="dispatch-btn small" id="redoBtn" onclick="redoLast()" disabled>↷ Redo</button>
+    <button type="button" class="dispatch-btn small" id="viewModeBtn" onclick="cycleViewMode()">📐 View: Std</button>
+    <button type="button" class="dispatch-btn small" onclick="openLookupModal()">🔎 LOCAL CHECK</button>
+    <button type="button" class="dispatch-btn small" id="shieldBtn" onclick="togglePrivacyShield()">🛡️ Shield: OFF</button>
+    <button type="button" class="dispatch-btn small hud-sub-hide" id="listenBtn" onclick="toggleListen()">🎤 Listen: OFF</button>
+
+    <button type="button" class="dispatch-btn small" onclick="openThemeModal()">🎨 Theme</button>
+    <button type="button" class="dispatch-btn small" onclick="openShortcutsModal()" aria-label="Keyboard Shortcuts">⌨️</button>
+    <button type="button" class="role-pill" id="rolePill" onclick="openAdminModal()">🔐 Role: Agent</button>
+    <button type="button" class="dispatch-btn small purge" onclick="openPurgeModal()">🚨 PURGE</button>
+    <span class="hud-sub-hide" style="font-size:.72rem;color:var(--text-secondary);">Agent: <input id="agentNameInput" aria-label="Agent name" value="Tiffany Finlayson" maxlength="60" autocomplete="off" style="width:150px;padding:4px 6px;font-size:.72rem;"></span>
+  </div>
+</header>
+
+<div class="channel-note" style="margin:6px 12px 0;">Fictional preview only. No live system connections, persistent storage, file exports, or cross-window synchronization.</div>
+<nav class="nav-tabs" aria-label="Primary HUD Tabs">
+  <button type="button" class="tab-btn active" data-tab="timers" onclick="switchTab('timers')">⏱️ Timers &amp; WFM</button>
+  <button type="button" class="tab-btn" data-tab="events" onclick="switchTab('events')">📋 Events &amp; Prep</button>
+  <button type="button" class="tab-btn" data-tab="grievance" onclick="switchTab('grievance')">📝 Sample Case Grievances</button>
+  <button type="button" class="tab-btn" data-tab="comms" onclick="switchTab('comms')">💬 Comms &amp; Sup AI <span class="nav-badge hidden" id="commsUnreadBadge">0</span></button>
+  <button type="button" class="tab-btn" data-tab="training" onclick="switchTab('training')">📚 Training &amp; QA</button>
+  <button type="button" class="tab-btn" data-tab="dispatch" onclick="switchTab('dispatch')">⚡ AI Dispatch</button>
+</nav>
+
+<main class="workspace">
+  <section class="tab-panel active" id="panel-timers">
+    <div class="card">
+      <div class="card-header-row">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="card-title">📊 Division 1 Scorecard &amp; Operational Metrics Dashboard</span>
+          <span class="grade-pill" id="overallGradePill">GRADE: —</span>
+        </div>
+        <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
+          <button type="button" class="dispatch-btn small" onclick="copyI3sScore()">📋 Copy I3s Score</button>
+          <button type="button" class="dispatch-btn small" onclick="resetI3sAudit()">↺ Reset Audit</button>
+        </div>
+      </div>
+      <div class="scorecard-grid">
+        <div class="kpi-card">
+          <div class="kpi-head"><span class="kpi-label">A) Adherence (93.0%+ Target)</span><div style="display:flex;gap:4px;"><span class="grade-pill" id="kpiAdhGrade">B</span><span class="kpi-badge" id="kpiAdhBadge">ON TARGET</span></div></div>
+          <div class="kpi-big" id="kpiAdhVal" style="color:var(--emerald);">91.8%</div>
+          <div class="progress-track"><div class="progress-fill" id="kpiAdhBar" style="width:91.8%;"></div></div>
+          <div class="kpi-sub" id="kpiAdhDetail">Recovery target: 93.00%</div>
+          <div style="display:flex;gap:4px;margin-top:auto;flex-wrap:wrap;">
+            <button type="button" class="btn-mini green" onclick="adjustAdherenceInput(0.5)">+0.5%</button>
+            <button type="button" class="btn-mini amber" onclick="adjustAdherenceInput(-0.5)">-0.5%</button>
+            <button type="button" class="btn-mini" onclick="document.getElementById('inputCurrentAdh')?.focus()">Edit Workforce System %</button>
+          </div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-head"><span class="kpi-label">B) ACW Control (60s Target)</span><div style="display:flex;gap:4px;"><span class="grade-pill" id="kpiAcwGrade">A+</span><span class="kpi-badge" id="kpiAcwBadge">STANDBY</span></div></div>
+          <div class="kpi-big" id="kpiAcwVal" style="color:var(--cyan);">00:00</div>
+          <div class="progress-track"><div class="progress-fill" id="kpiAcwBar" style="width:0%;background:var(--cyan);"></div></div>
+          <div class="kpi-sub" id="kpiAcwDetail">Wraps Logged: 0 | Avg ACW: 0s</div>
+          <div style="display:flex;gap:4px;margin-top:auto;flex-wrap:wrap;">
+            <button type="button" class="btn-mini green" onclick="window.timers?.acw?.start()">Start</button>
+            <button type="button" class="btn-mini" onclick="window.timers?.acw?.pause()">Pause</button>
+            <button type="button" class="btn-mini amber" onclick="logAcwWrap()">✓ Log Wrap</button>
+            <button type="button" class="btn-mini red" onclick="resetAcwStats()">Reset Stats</button>
+          </div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-head"><span class="kpi-label">C) I3s Quality Score (100-Pt Audit)</span><div style="display:flex;gap:4px;"><span class="grade-pill" id="kpiI3sGrade">D</span><span class="kpi-badge" id="kpiI3sBadge">0 / 100</span></div></div>
+          <div style="display:flex;align-items:baseline;justify-content:space-between;"><div class="kpi-big" id="kpiI3sVal" style="color:var(--cyan);">0<span style="font-size:.9rem;color:var(--text-secondary);">/100</span></div><span style="font-size:.68rem;color:var(--text-secondary);">Target ≥ 90 pts</span></div>
+          <div class="progress-track"><div class="progress-fill" id="kpiI3sBar" style="width:0%;background:var(--cyan);"></div></div>
+          <div class="i3s-list" id="i3sChecklist"></div>
+        </div>
+      </div>
+      <div class="shift-bar">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <span>📞 Shift Calls: <strong id="shiftCallCount" style="color:var(--cyan);font-family:monospace;">0</strong></span>
+          <span>⏱ Active Call: <strong id="callHandleDigits" style="color:var(--emerald);font-family:monospace;">00:00</strong></span>
+          <span>📋 Avg AHT: <strong id="avgHandleDigits" style="color:var(--amber);font-family:monospace;">00:00</strong></span>
+        </div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;">
+          <button type="button" class="dispatch-btn small emerald" onclick="startNewCallWorkflow()">▶ Start New Call</button>
+          <button type="button" class="dispatch-btn small amber" onclick="wrapCallWorkflow()">⏹ End Call &amp; Clear Session</button>
+
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header-row">
+        <span class="card-title">Multi-Timer Demo Engine</span>
+        <button type="button" class="dispatch-btn small" onclick="popOutTimers()">⧉ Pop-Out Timers</button>
+      </div>
+      <div class="softphone-bar">
+        <div class="softphone-status"><span class="softphone-dot" id="softphoneDot"></span><span id="softphoneStatusText">Example Softphone: ACTIVE / READY</span></div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;">
+          <button type="button" class="dispatch-btn small amber" id="softphoneHoldBtn" onclick="toggleSoftphoneHold()">📞 Softphone Hold: SYNC OFF</button>
+          <button type="button" class="dispatch-btn small" onclick="testHoldChime()">🔔 Test Chime</button>
+          <button type="button" class="dispatch-btn small" onclick="copyDispatchTemplate('vdi')">⚡ VDI/Softphone Ticket</button>
+        </div>
+      </div>
+      <div class="timers-grid">
+        <div class="timer-box" id="holdTimerBox"><div class="timer-title">2-Min Hold Timer</div><div class="timer-digits" id="holdTimerDigits">02:00</div><div class="btn-row"><button type="button" class="btn-mini green" onclick="window.timers?.hold?.start();syncSoftphoneStatus(true);">Start</button><button type="button" class="btn-mini" onclick="window.timers?.hold?.pause();syncSoftphoneStatus(false);">Pause</button><button type="button" class="btn-mini red" onclick="window.timers?.hold?.reset();syncSoftphoneStatus(false,true);">Reset</button></div></div>
+        <div class="timer-box"><div class="timer-title">ACW / Wrap-Up (60s KPI)</div><div class="timer-digits" id="acwTimerDigits">00:00</div><div class="btn-row"><button type="button" class="btn-mini green" onclick="window.timers?.acw?.start()">Start</button><button type="button" class="btn-mini" onclick="window.timers?.acw?.pause()">Pause</button><button type="button" class="btn-mini red" onclick="window.timers?.acw?.reset()">Reset</button></div></div>
+        <div class="timer-box"><div class="timer-title">Custom AUX / Task</div><div class="timer-digits" id="auxTimerDigits">05:00</div><div class="btn-row"><button type="button" class="btn-mini green" onclick="window.timers?.aux?.start()">Start</button><button type="button" class="btn-mini" onclick="window.timers?.aux?.pause()">Pause</button><button type="button" class="btn-mini red" onclick="setCustomAuxTime()">Set</button></div><div class="btn-row" style="margin-top:5px;"><button type="button" class="btn-mini" onclick="setAuxPreset(5)">5m</button><button type="button" class="btn-mini" onclick="setAuxPreset(10)">10m</button><button type="button" class="btn-mini" onclick="setAuxPreset(15)">15m Brk</button><button type="button" class="btn-mini" onclick="setAuxPreset(30)">30m Lunch</button></div></div>
+      </div>
+      <div style="font-size:.73rem;color:var(--text-secondary);display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;"><span>⚠️ Chime at <strong>01:45 elapsed</strong>.</span><span id="timerStatus" style="color:var(--emerald);font-weight:700;">Timers Standby</span></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header-row"><span class="card-title">Workforce System WFM Adherence Recovery Calculator</span><span id="adhStatusBadge" style="font-size:.69rem;color:var(--emerald);font-weight:800;">STATUS: ON TARGET</span></div>
+      <div class="adherence-telemetry">
+        <div class="adh-metric"><div class="adh-target">CURRENT SHIFT ADHERENCE</div><div class="adh-val" id="currentAdhVal" style="color:var(--emerald);">91.8%</div></div>
+        <div class="adh-metric"><div class="adh-target">NEXT SCHEDULED BREAK</div><div class="adh-val" id="breakWindowVal" style="font-size:1.25rem;color:var(--cyan);margin-top:5px;">10:15 PST</div></div>
+      </div>
+      <div class="form-grid-2">
+        <div><span class="adh-target">Elapsed Shift Hours:</span><input type="number" id="elapsedShiftHours" value="4.5" step="0.5" min="0.5" max="8" oninput="calculateAdherenceRecovery()"></div>
+        <div><span class="adh-target">Current Logged Workforce System %:</span><input type="number" id="inputCurrentAdh" value="91.8" step="0.1" min="0" max="100" oninput="calculateAdherenceRecovery()"></div>
+      </div>
+      <div id="adherenceActionDirective" style="font-size:.78rem;color:var(--cyan);padding:8px;background:#0b162c;border-left:3px solid var(--cyan);border-radius:0 4px 4px 0;"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header-row"><span class="card-title">WFM Schedule</span><button type="button" class="dispatch-btn small" onclick="openEditWfmModal()">✎ Edit Schedule</button></div>
+      <div id="wfmScheduleList" style="font-size:.76rem;line-height:1.7;"></div>
+    </div>
+  </section>
+
+  <section class="tab-panel" id="panel-events">
+    <div class="card">
+      <div class="card-header-row">
+        <span class="card-title">Active Member — <span id="activeMemberName">—</span></span>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;">
+          <button type="button" class="dispatch-btn small" onclick="openAddMember()">+ Demo Member</button><button type="button" class="dispatch-btn small" onclick="openAddNeed()">+ Parking Lot</button>
+          <button type="button" class="dispatch-btn small" onclick="openManualEvent()">+ Manual Event</button>
+
+          <button type="button" class="dispatch-btn small emerald" onclick="openEditMemberModal()">✎ Edit Member</button>
+        </div>
+      </div>
+      <div class="channel-strip" id="eventsChannelStrip"></div>
+      <div id="eventsChannelNote" class="channel-note"></div>
+      <div id="memberDetail"></div>
+    </div>
+    <div class="card">
+      <div class="card-header-row"><span class="card-title">⏱️ Sample Access Standards</span><button type="button" class="dispatch-btn small amber" onclick="logTimelyAccessGrievance()">+ Log Wait-Time Grievance</button></div>
+      <table class="access-table"><thead><tr><th>Appointment Type</th><th>Standard</th><th>Trigger / Note</th></tr></thead><tbody><tr><td>Urgent Care (no PA)</td><td style="color:var(--amber);font-weight:800;">48 Hours</td><td>Check 72h expedited</td></tr><tr><td>Non-Urgent PCP</td><td style="color:var(--cyan);font-weight:800;">10 Business Days</td><td>Flag if &gt;15 miles</td></tr><tr><td>Non-Urgent Specialist</td><td style="color:var(--cyan);font-weight:800;">15 Business Days</td><td>Attach NPI</td></tr></tbody></table>
+    </div>
+  </section>
+
+  <section class="tab-panel" id="panel-grievance">
+    <div class="card">
+      <div class="card-header-row"><span class="card-title">Sample Case &amp; Escalation Builder</span><span style="font-size:.69rem;color:var(--amber);font-weight:800;">SAMPLE DATA ONLY</span></div>
+      <div class="due-grid" id="grvDueDatesGrid"></div>
+      <div class="form-grid-2">
+        <div><span class="adh-target">LOB:</span><select id="grvLOB" disabled><option value="Sample Coverage Plan" selected>🔒 Sample Coverage Plan</option></select></div>
+        <div><span class="adh-target">Classification:</span><select id="grvCategory" onchange="updateHSPEventCode()"><option value="Access to Care - Wait Times">Access to Care - Wait Times</option><option value="Quality of Care (QOC)">Quality of Care (QOC)</option><option value="Provider Attitude / Staff Conduct">Provider Attitude / Staff Conduct</option><option value="Transportation (NEMT / NMT) Failure">Transportation (NEMT / NMT) Failure</option><option value="Balance Billing / Sample Plan Illegal Invoicing">Balance Billing / Sample Plan Illegal Invoicing</option><option value="Prior Authorization / TAR Denial Dispute">Prior Authorization / TAR Denial Dispute</option><option value="Exempt Grievance (Resolved within 24h)">Exempt Grievance (Resolved within 24h)</option></select></div>
+      </div>
+      <div class="form-grid-2">
+        <div><span class="adh-target">Sample Event Code:</span><input type="text" id="hspEventCode" value="DEMO-EVT-GRV-ACC-01" readonly style="color:var(--cyan);font-weight:800;font-family:monospace;"></div>
+        <div><span class="adh-target">Escalation Path:</span><select id="grvEscalation"><option value="Standard 30-Day Calendar Resolution">Standard 30-Day Calendar Resolution</option><option value="Expedited 72-Hour Clinical Review">Expedited 72-Hour Clinical Review</option><option value="Exempt Grievance (Resolved within 24 business hours)">Exempt Grievance (24 business hours)</option></select></div>
+      </div>
+      <div class="form-grid-2">
+        <input type="text" id="grvProviderName" placeholder="Provider / Clinic + 10-digit NPI" oninput="checkGrvNpiBadge()">
+        <input type="text" id="grvMemberDemand" placeholder="Resolution Sought by Member">
+      </div>
+      <div id="grvInlineCheck" style="font-size:.73rem;color:var(--text-secondary);margin-bottom:6px;"></div>
+      <textarea class="draft-box phi-sensitive" id="grvMemberStatement" placeholder="Member Statement / Call Notes..." oninput="debouncedAutoSave();checkGrvNpiBadge();"></textarea>
+      <div style="display:flex;justify-content:space-between;margin-top:8px;flex-wrap:wrap;gap:6px;">
+        <div style="display:flex;gap:5px;flex-wrap:wrap;"><button type="button" class="dispatch-btn small" onclick="polishGrievanceStatement()">🪄 Polish Shorthand</button><button type="button" class="dispatch-btn small" onclick="scrubGrievanceStatement()">⚡ Mask common formats</button><button type="button" class="dispatch-btn small" onclick="updateDueDateCalculator()">↻ Refresh Due Dates</button></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;"><button type="button" class="dispatch-btn emerald" onclick="saveHspToMemberEvent()">+ Save Event</button><button type="button" class="dispatch-btn primary" onclick="generateHSPCaseNote()">📋 Generate Case Note</button></div>
+      </div>
+    </div>
+    <div class="card hidden" id="hspOutputCard">
+      <div class="card-header-row"><span class="card-title" style="color:var(--emerald);">✓ Formatted Sample Case Note</span><div style="display:flex;gap:5px;flex-wrap:wrap;"><button type="button" class="dispatch-btn small" onclick="sendTextToActiveBot(document.getElementById('hspFormattedNote')?.value || '', 'grievance')">🤖 Send to Bot</button></div></div>
+      <textarea class="draft-box phi-sensitive" id="hspFormattedNote" style="height:190px;color:#a7f3d0;" readonly></textarea>
+    </div>
+  </section>
+
+  <section class="tab-panel" id="panel-comms">
+    <div class="card">
+      <div class="card-header-row">
+        <span class="card-title">Supervisor Matrix &amp; Dispatch Feed</span>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+          <span class="ticker-live" id="commsPollBadge">LIVE 15s POLL</span>
+          <button type="button" class="dispatch-btn small" onclick="toggleLivePolling()">⏸ / ▶ Stream</button>
+          <button type="button" class="dispatch-btn small" onclick="nextSimulatedAlert()">+ Stream Update</button>
+          <button type="button" class="dispatch-btn small" onclick="openTemplatesModal()">✎ Templates</button>
+        </div>
+      </div>
+      <div class="comms-controls">
+        <button type="button" class="dispatch-btn small active-filter" data-comm-filter="all" onclick="setCommsFilter('all')">All</button>
+        <button type="button" class="dispatch-btn small" data-comm-filter="urgent" onclick="setCommsFilter('urgent')">Urgent</button>
+        <button type="button" class="dispatch-btn small" data-comm-filter="wfm" onclick="setCommsFilter('wfm')">WFM</button>
+        <button type="button" class="dispatch-btn small" data-comm-filter="reply" onclick="setCommsFilter('reply')">Replies</button>
+        <input type="text" id="commsSearchInput" placeholder="Search feed…" oninput="renderComms()">
+        <button type="button" class="dispatch-btn small purge" onclick="clearCommsFeed()">Clear</button>
+      </div>
+      <div id="commsFeed" style="max-height:260px;overflow-y:auto;"></div>
+      <div style="background:#081022;border:1px solid var(--border);border-radius:6px;padding:10px;margin-top:8px;">
+        <div id="aiSupervisorSummary" style="font-size:.77rem;color:#e2e8f0;margin-bottom:8px;line-height:1.45;">Select "AI Summary" above to parse supervisor alerts for WFM state, deadlines, and actions.</div>
+        <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
+          <input type="text" id="customSupReplyInput" placeholder="Reply or cross-window sync alert (simple patterns masked)…" style="flex:1;min-width:200px;" onkeydown="if(event.key==='Enter')sendCustomSupReply()">
+          <button type="button" class="dispatch-btn primary small" onclick="sendCustomSupReply()">Send Reply</button>
+          <button type="button" class="dispatch-btn amber small" onclick="broadcastCustomNotice()">📡 Broadcast</button>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="dispatch-btn small" onclick="sendSupervisorReply('secure login confirmation validated; VDI latency normalized. Ready in Available.')">💬 Reply: VDI Stable</button>
+          <button type="button" class="dispatch-btn primary small" onclick="sendSupervisorReply('Acknowledged and verified.')">✓ Quick Ack</button>
+          <button type="button" class="dispatch-btn amber small" onclick="copyDispatchTemplate('vdi')">🖥 VDI Ticket</button>
+          <button type="button" class="dispatch-btn small" onclick="copyDispatchTemplate('adherence')">📊 Adherence</button>
+          <button type="button" class="dispatch-btn small" onclick="copyDispatchTemplate('escalation')">🚨 Escalation</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="tab-panel" id="panel-training">
+    <div class="card"><div class="card-header-row"><span class="card-title">LMS Training Reconciliation</span><button type="button" class="dispatch-btn primary small" onclick="openAddTrainingModal()">+ Log Session</button></div><div class="lms-stats" id="lmsStatsBar"></div><div style="overflow-x:auto;"><table class="lms-table"><thead><tr><th>Module</th><th>Hours</th><th>Status</th><th>Due</th><th>WFM Code</th><th>Action</th></tr></thead><tbody id="lmsTableBody"></tbody></table></div></div>
+    <div class="card"><div class="card-header-row"><span class="card-title">QA Scorecard &amp; Coaching</span><div style="display:flex;gap:5px;flex-wrap:wrap;"><button type="button" class="dispatch-btn small" onclick="addQaFlag()">+ Flag</button><button type="button" class="dispatch-btn small" onclick="openAddCoachingModal()">+ Coaching</button><button type="button" class="dispatch-btn small" onclick="refreshQA()">↻ Refresh</button></div></div><div id="qaContent"></div></div>
+    <div class="card"><div class="card-header-row"><span class="card-title">HEDIS Alerts</span></div><div id="hedisList"></div></div>
+  </section>
+
+  <section class="tab-panel" id="panel-dispatch">
+    <div class="card">
+      <div class="card-header-row"><span class="card-title">AI Dispatcher &amp; Shorthand</span><div style="display:flex;gap:5px;flex-wrap:wrap;"><button type="button" class="dispatch-btn small" onclick="sendDraftToBot()">🤖 Send Draft to Bot</button><button type="button" class="dispatch-btn small" onclick="polishActiveDraft()">🪄 Polish</button></div></div>
+      <div style="margin-bottom:8px;">
+        <span class="chip" onclick="insertShorthand('mbr req tar auth status for dme')">+ TAR DME</span>
+        <span class="chip" onclick="insertShorthand('nemt ride failure modivcare standing order')">+ NEMT</span>
+        <span class="chip" onclick="insertShorthand('pcp transfer within ipa network effective 1st of month')">+ PCP</span>
+        <span class="chip" onclick="insertShorthand('claim balance billing illegal billing dispute logged')">+ Billing</span>
+      </div>
+      <textarea class="draft-box phi-sensitive" id="activeGeneralDraft" placeholder="Type or paste call notes here… (Do not enter real personal data)" oninput="debouncedAutoSave()"></textarea>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;flex-wrap:wrap;gap:6px;">
+        <span id="dispatchToast" style="color:var(--emerald);font-weight:800;font-size:.75rem;display:none;">✓ Copied</span>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;">
+
+
+
+
+
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header-row"><span class="card-title">🧠 Brain Search &amp; KB</span><div style="display:flex;gap:5px;flex-wrap:wrap;"><button type="button" class="dispatch-btn small" onclick="openKBModal()">+ Add KB</button><button type="button" class="dispatch-btn small" onclick="searchKBUI()">🔎 Bot Search</button></div></div>
+      <div class="brain-bar"><input type="text" id="brainSearchInput" placeholder="Search title, tag, quote, script, TAR, NEMT, PCP, grievance…" oninput="runBrainSearch()"><button type="button" class="dispatch-btn primary small" onclick="runBrainSearch()">Search</button><button type="button" class="dispatch-btn small" onclick="clearBrainSearch()">Clear</button></div>
+      <div id="kbTagFilters" style="margin-bottom:8px;"></div>
+      <div id="brainResults" class="brain-results"></div>
+      <div id="kbList"></div>
+    </div>
+    <div class="card"><div class="card-header-row"><span class="card-title">Build Prompt</span><div style="display:flex;gap:5px;"><button type="button" class="dispatch-btn small" onclick="openCodeConfigModal()">🔐 Edit Config</button><button type="button" class="dispatch-btn small" >📋 Copy Prompt</button></div></div><textarea id="promptBox" class="draft-box" style="min-height:110px;" readonly></textarea></div>
+    <div class="card"><div class="card-header-row"><span class="card-title">Session Audit — memory only</span><span class="kpi-sub">Cleared when the call ends</span></div><textarea id="auditBox" class="draft-box" style="min-height:130px;" readonly></textarea></div>
+  </section>
+</main>
+
+<footer class="credit-bar">
+  <span>[Operations HUD portfolio preview]</span>
+  <span><span id="previewHealthText">Checking environment…</span> · <button type="button" onclick="openHealthModal()">Preview status</button> · Demo data only · HUD v14.0</span>
+</footer>
+
+<button type="button" class="jot-fab" id="jotFab" onclick="toggleBotHub()" aria-label="Open Demo Bot Hub">🤖<span class="fab-dot" id="fabDot" style="display:none;">!</span></button>
+<div class="jot-hub" id="jotHub">
+  <div class="jot-hub-header"><h3>🤖 Demo Bot Hub</h3><div class="hub-controls"><button type="button" title="Add custom bot" onclick="openAddCustomBot()">+</button><button type="button" title="Close Bot Hub" onclick="toggleBotHub()">×</button></div></div>
+  <div class="hub-note">Preview mode: bot windows stay inside this page; pop-outs and cross-window sync are disabled.</div>
+  <div class="jot-hub-body" id="jotHubBody"></div>
+  <div class="jot-hub-footer">
+    <button type="button" class="dispatch-btn small" onclick="tileBotWindows()">▦ Tile</button>
+    <button type="button" class="dispatch-btn small" onclick="cascadeBotWindows()">▤ Cascade</button>
+    <button type="button" class="dispatch-btn small" onclick="resetBotLayout()">↺ Layout</button>
+    <button type="button" class="dispatch-btn small" onclick="undoLast()">↶ Undo</button>
+    <button type="button" class="dispatch-btn small" onclick="redoLast()">↷ Redo</button>
+    <button type="button" class="dispatch-btn small danger" onclick="resetBotsToDefault()">↺ Reset Bots</button>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toastWrap"></div>
+<div class="modal-backdrop" id="modalBackdrop" data-backdrop-down="0" onpointerdown="this.dataset.backdropDown = (event.target===this) ? '1' : '0'" onclick="if(event.target===this && this.dataset.backdropDown==='1')closeModal()"><div class="modal" id="modalContent" role="dialog" aria-modal="true"></div></div>
+<div class="idle-lock" id="idleLock"><h2>🔒 Session Locked</h2><button type="button" class="dispatch-btn primary" onclick="resumeFromIdle()">Resume</button></div>
+<div id="printableAudit"></div>
+
+<script>
+'use strict';
+
+const DEFAULT_AGENT_NAME = 'Tiffany Finlayson';
+const LOCKED_LOB = 'Sample Coverage Plan';
+const MAX_FAMILY_MEMBERS = 6;
+const agentStamp = () => `[Demo Agent: ${state.agentName}]`;
+
+const $ = (s, r = document) => (r ? r.querySelector(s) : null);
+const $$ = (s, r = document) => (r ? Array.from(r.querySelectorAll(s)) : []);
+const escapeHTML = s => String(s ?? '').replace(/[&<>'"]/g, t => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[t]));
+const nowPST = () => new Date().toLocaleString('en-US', { timeZone: 'America/Los_Angeles' });
+const pad2 = n => String(n).padStart(2, '0');
+const fmtSec = s => { s = Math.max(0, Math.floor(Number(s) || 0)); return pad2(Math.floor(s / 60)) + ':' + pad2(s % 60); };
+const normalizeBotId = id => (id === 'hedies' ? 'hedis' : String(id || '').replace(/[^A-Za-z0-9_-]/g, ''));
+function isValidNPILuhn(npi) {
+  const d = String(npi || '').replace(/\D/g, '');
+  if (d.length !== 10 || !/^[12]/.test(d)) return false;
+  const full = '80840' + d.slice(0, 9);
+  let sum = 0, dbl = true;
+  for (let i = full.length - 1; i >= 0; i--) {
+    let n = parseInt(full[i], 10);
+    if (dbl) { n *= 2; if (n > 9) n -= 9; }
+    sum += n; dbl = !dbl;
+  }
+  return ((10 - (sum % 10)) % 10) === parseInt(d[9], 10);
+}
+
+async function copyText(text) {
+  const str = String(text ?? '');
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(str);
+      return true;
+    }
+  } catch (e) {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = str;
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch (e) {
+    return false;
+  }
+}
+
+function showToast(msg, type = 'info') {
+  const w = $('#toastWrap');
+  if (!w) return;
+  const t = document.createElement('div');
+  t.className = 'toast' + (type === 'error' ? ' error' : type === 'warn' ? ' warn' : '');
+  t.textContent = String(msg || '');
+  w.appendChild(t);
+  setTimeout(() => { if (t.parentNode) t.remove(); }, 3400);
+}
+
+function renderMarkdownLite(text) {
+  return escapeHTML(text)
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/`([^`]+)`/g, '<code style="background:#040813;color:#00e5ff;padding:1px 4px;border-radius:3px;">$1</code>')
+    .replace(/\n/g, '<br>');
+}
+
+function scrubPHI(text) {
+  if (!text) return '';
+  return String(text)
+    .replace(/\b\d{3}[- ]?\d{2}[- ]?(\d{4})\b/g, '***-**-$1')
+    .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[REDACTED-EMAIL]')
+    .replace(/\b\d{5}(?:-\d{4})?\b/g, '[ZIP]');
+}
+
+function expandShorthand(text) {
+  const dict = {
+    '\\bmbr\\b': 'Member',
+    '\\btar\\b': 'TAR',
+    '\\bnemt\\b': 'NEMT',
+    '\\bpcp\\b': 'PCP',
+    '\\bgrv\\b': 'Grievance',
+    '\\bhsp\\b': 'Sample Case System'
+  };
+  let r = String(text || '');
+  for (const [k, v] of Object.entries(dict)) r = r.replace(new RegExp(k, 'gi'), v);
+  return r.trim();
+}
+
+const ALL_CHANNELS = {
+  phone: { id: 'phone', icon: '📞', name: 'Phone', note: '2-Min Hold & 60s ACW target.' },
+  vdi: { id: 'vdi', icon: '🖥', name: 'VDI / Softphone', note: 'Sync softphone hold & secure login confirmation.' },
+  teams: { id: 'teams', icon: '💬', name: 'Work Chat', note: 'Zero-sensitive data supervisor pings.' },
+  outlook: { id: 'outlook', icon: '✉', name: 'Email', note: 'Formal escalations.' },
+  onenote: { id: 'onenote', icon: '📒', name: 'Notes', note: 'Zero-sensitive data scratchpad.' },
+  sharepoint: { id: 'sharepoint', icon: '📁', name: 'Document Hub', note: '2026 EOC source of truth.' },
+  hsp: { id: 'hsp', icon: '🏥', name: 'Case System', note: 'System of record.' }
+};
+
+const ALLOWED_COMM_KINDS = new Set(['urgent', 'reply', 'wfm', '']);
+
+const defaultI3sItems = () => [
+  { id: 'i3s_auth', label: 'Auth & sensitive data Scrub', pts: 20, done: false },
+  { id: 'i3s_code', label: 'Sample Event Code accurate', pts: 20, done: false },
+  { id: 'i3s_script', label: 'Verbatim script read', pts: 20, done: false },
+  { id: 'i3s_npi', label: 'NPI / >15mi verified', pts: 20, done: false },
+  { id: 'i3s_park', label: 'Parking Lot logged', pts: 10, done: false },
+  { id: 'i3s_chan', label: 'Channel notes verified', pts: 10, done: false }
+];
+
+const HEDIS_ALERTS = {
+  bcs: { code: 'BCS', name: 'Breast Cancer Screening', due: 'Age 50–74' },
+  gsd: { code: 'GSD', name: 'Diabetes HbA1c', due: 'Annual' },
+  col: { code: 'COL', name: 'Colorectal Screening', due: 'Age 45–75' }
+};
+
+const BOT_DEFS = {
+  reasonForCall: { id: 'reasonForCall', name: 'Reason for Call', icon: '📞', desc: 'Classifier & note builder', prompt: 'Classify call reason & verify Sample Case System code.' },
+  adherence: { id: 'adherence', name: 'Adherence / WFM', icon: '📊', desc: 'WFM & ACW helper', prompt: 'Check 93.0% adherence & 60s ACW pacing.' },
+  comms: { id: 'comms', name: 'Comms', icon: '💬', desc: 'Channel drafts', prompt: 'Format demo-only drafts for Work Chat/Email/Notes.' },
+  grievance: { id: 'grievance', name: 'Grievance / Appeals', icon: '⚖️', desc: 'Sample Resolution helper', prompt: 'Check 24h Exempt / 72h Expedited / 30d Standard path.' },
+  hedis: { id: 'hedis', name: 'HEDIS Alerts', icon: '🏥', desc: 'Preventive care gaps', prompt: 'Surface BCS, GSD, and COL preventive reminders.' },
+  qa: { id: 'qa', name: 'QA / Coaching', icon: '✅', desc: 'I3s & coaching', prompt: 'Review 100-pt I3s checklist & sensitive data scrub.' }
+};
+
+const DEFAULT_KB_SEED = [
+  {
+    id: 'kb1', tag: 'Sample Plan', title: 'Sample Coverage Overview', url: '',
+    quote: 'Example covered services.',
+    script: 'Let me verify your coverage in Sample Case System.',
+    text: 'Sample Plan benefits overview.', custom: false
+  },
+  {
+    id: 'kb_tar', tag: 'TAR / PA', title: 'Prior Authorization / TAR Denial Dispute', url: '',
+    quote: 'Sample Event Code: DEMO-EVT-APP-TAR-06 (Sample Coverage Plan).',
+    script: 'Let me check your TAR authorization status in Case System and review appeal options.',
+    text: 'TAR auth status for DME and prior authorization disputes.', custom: false
+  },
+  {
+    id: 'kb_nemt', tag: 'NEMT / NMT', title: 'Transportation (NEMT / NMT) Failure', url: '',
+    quote: 'Sample Event Code: DEMO-EVT-GRV-TRN-04. Note Modivcare standing order details.',
+    script: 'I am documenting this NEMT/NMT ride failure and checking your standing order details.',
+    text: 'NEMT ride failure Modivcare standing order transportation grievance.', custom: false
+  },
+  {
+    id: 'kb_pcp', tag: 'PCP', title: 'PCP Transfer Within IPA Network', url: '',
+    quote: 'Confirm IPA network alignment; note effective 1st of month wording from Dispatch.',
+    script: 'Let me verify the requested PCP within your IPA network and confirm the effective date in Sample Case System.',
+    text: 'PCP transfer within IPA network effective 1st of month.', custom: false
+  },
+  {
+    id: 'kb_bill', tag: 'Billing', title: 'Balance Billing / Illegal Invoicing Dispute', url: '',
+    quote: 'Sample Event Code: DEMO-EVT-GRV-BIL-05.',
+    script: 'I am logging this Sample Plan balance billing dispute in Case System for review.',
+    text: 'Claim balance billing illegal billing dispute logged.', custom: false
+  },
+  {
+    id: 'kb_access', tag: 'Timely Access', title: 'Sample Access Rules Timely Access Standards', url: '',
+    quote: 'Urgent Care (no PA): 48 Hours. Non-Urgent PCP: 10 Business Days (flag >15 miles). Non-Urgent Specialist: 15 Business Days (attach NPI).',
+    script: 'I will check appointment wait times against Sample Access Rules Timely Access standards and attach the provider NPI.',
+    text: 'Access to care wait times 48 hours 10 business days 15 business days NPI >15mi.', custom: false
+  },
+  {
+    id: 'kb_knox', tag: 'Grievance', title: 'Grievance Resolution Timelines (Sample Resolution)', url: '',
+    quote: 'Exempt: 24 business hours (DEMO-EVT-GRV-EXM-07). Expedited: 72-Hour Clinical Review. Standard: 30-Day Calendar Resolution.',
+    script: 'Let me confirm whether this qualifies for Exempt 24-hour, Expedited 72-hour, or Standard 30-day review.',
+    text: 'Sample Resolution 72h refresher 24h exempt 30d standard grievance timelines.', custom: false
+  }
+];
+
+const DEFAULT_TEMPLATES = {
+  vdi: '[VDI / SOFTPHONE TICKET] Issue: Latency / Hold sync check. secure login confirmation verified. LOB: Sample Coverage Plan.',
+  adherence: '[ADHERENCE NOTE] workforce % checked against 93.0% target. Current state confirmed in Available.',
+  escalation: '[ESCALATION] Zero-sensitive data summary attached. Route via Case System & verify 24h/72h/30d path.'
+};
+
+const VIEW_MODES = ['std', 'compact', 'focus', 'wide'];
+const VIEW_LABELS = { std: 'Std', compact: 'Compact', focus: 'Focus', wide: 'Wide' };
+
+const state = {
+  agentName: DEFAULT_AGENT_NAME,
+  activeTab: 'timers',
+  activeChannel: 'phone',
+  members: [],
+  activeMemberId: null,
+  audit: [],
+  comms: [{ id: 'c1', kind: 'urgent', sender: 'SUP MATRIX', text: 'Adherence exception flagged for Team 4. Return to Available; workforce coaching at 14:00.', ts: Date.now() }],
+  commsFilter: 'all',
+  unreadComms: 0,
+  pollEnabled: true,
+  pollIndex: 0,
+  pollIntervalSec: 15,
+  windows: new Map(),
+  detachedWindows: new Map(),
+  detachedTimerWin: null,
+  botChats: {},
+  botLayouts: {},
+  customBots: [],
+  disabledBots: new Set(),
+  lastFocusedBotId: 'reasonForCall',
+  history: [],
+  historyIdx: -1,
+  softphoneOnHold: false,
+  holdWarned15: false,
+  shiftCalls: 0,
+  callSeconds: 0,
+  handleDurations: [],
+  promptConfig: { header: 'Sample Organization DIV-1 Agent COPILOT HUD v14.0', notes: 'Sample Coverage Plan only.' },
+  adminUnlocked: false,
+  activeRole: 'Agent',
+  i3s: defaultI3sItems(),
+  acwWraps: [],
+  qa: { score: 92, flags: ['Review sample workflow step'], coachings: [{ title: 'Example refresher', due: 'Sample date', done: false }] },
+  wfm: { adherence: 91.8, elapsedHours: 4.5, breakWindow: '10:15 PST', schedule: [{ time: '09:00', activity: 'Available' }, { time: '10:15', activity: 'Break (15m)' }] },
+  acwSeconds: 0,
+  trainings: [{ title: 'Example Annual Training', hours: 1.5, status: '✓ Completed', due: 'Sample date', code: 'DEMO-01' }],
+  kb: DEFAULT_KB_SEED.map(x => ({ ...x })),
+  kbActiveTag: 'All',
+  templates: { ...DEFAULT_TEMPLATES },
+  viewMode: 'std',
+  highContrast: false,
+  idle: { locked: false },
+  lastSavedAt: null
+};
+
+const health = {
+  isFileProtocol: typeof window !== 'undefined' && window.location.protocol === 'file:',
+  storageAvailable: true,
+  storageError: '',
+  busAvailable: false,
+  busPeers: 0,
+  lastBusAt: null,
+  lastStorageWarnAt: 0,
+  popupBlocked: false
+};
+
+let zCounter = 1005;
+let liveBus = null;
+let lastTimerBroadcast = 0;
+
+function checkStorageHealth() { health.storageAvailable = false; health.storageError = 'Memory-only preview'; }
+
+function updateSyncStatusUI() {
+  const pill = $('#syncStatusPill');
+  const dot = $('#hudStatusDot');
+  const footer = $('#previewHealthText');
+  if (pill) { pill.textContent = '📡 Sync: Disabled'; pill.className = 'sync-pill warn'; }
+  if (dot) dot.className = 'status-dot';
+  if (footer) footer.textContent = 'Preview · Memory only · No live integrations';
+}
+
+function initBroadcastBus() { updateSyncStatusUI(); }
+function postBus() { return false; }
+function handleBusMessage() {}
+
+function logAudit(action, detail) {
+  state.audit.push({ ts: Date.now(), action: String(action || 'LOG'), detail: scrubPHI(String(detail || '')) });
+  if (state.audit.length > 250) state.audit = state.audit.slice(-250);
+}
+
+function getActiveMember() {
+  return state.members.find(m => m.id === state.activeMemberId) || state.members[0] || null;
+}
+
+function getAllBots() {
+  return [...Object.values(BOT_DEFS), ...state.customBots];
+}
+
+function getBotById(botId) {
+  const id = normalizeBotId(botId);
+  return BOT_DEFS[id] || state.customBots.find(b => b.id === id) || BOT_DEFS.reasonForCall;
+}
+
+function getBotChat(botId) {
+  const id = normalizeBotId(botId);
+  if (!Array.isArray(state.botChats[id])) state.botChats[id] = [];
+  return state.botChats[id];
+}
+
+function appendBotChatRecord(botId, role, text, broadcast = true) {
+  const id = normalizeBotId(botId);
+  const arr = getBotChat(id);
+  const safe = scrubPHI(text);
+  const rec = { role: role === 'user' ? 'user' : 'bot', text: safe, ts: Date.now() };
+  arr.push(rec);
+  if (arr.length > 60) state.botChats[id] = arr.slice(-60);
+  if (broadcast) postBus('bot-msg-sync', { botId: id, role: rec.role, text: rec.text });
+  return rec;
+}
+
+function updateRolePill() {
+  const p = $('#rolePill');
+  if (!p) return;
+  p.textContent = (state.adminUnlocked ? '🔓 Role: ' : '🔐 Role: ') + state.activeRole;
+  p.classList.toggle('admin', state.adminUnlocked);
+}
+
+function updateUndoRedoButtons() {
+  const u = $('#undoBtn');
+  const r = $('#redoBtn');
+  if (u) u.disabled = state.historyIdx <= 0;
+  if (r) r.disabled = state.historyIdx >= state.history.length - 1;
+}
+
+function updateUnreadBadges() {
+  const b = $('#commsUnreadBadge');
+  if (b) {
+    b.textContent = String(state.unreadComms);
+    b.classList.toggle('hidden', state.unreadComms <= 0);
+  }
+  const fab = $('#fabDot');
+  if (fab) {
+    if (state.unreadComms > 0) {
+      fab.style.display = 'flex';
+      fab.textContent = state.unreadComms > 9 ? '9+' : String(state.unreadComms);
+    } else {
+      fab.style.display = 'none';
+    }
+  }
+}
+
+function applyViewMode() {
+  document.body.classList.remove('density-compact', 'view-focus', 'view-wide');
+  if (state.viewMode === 'compact') document.body.classList.add('density-compact');
+  else if (state.viewMode === 'focus') document.body.classList.add('view-focus');
+  else if (state.viewMode === 'wide') document.body.classList.add('view-wide');
+  document.body.classList.toggle('high-contrast', !!state.highContrast);
+  const btn = $('#viewModeBtn');
+  if (btn) btn.textContent = `📐 View: ${VIEW_LABELS[state.viewMode] || 'Std'}`;
+}
+
+function cycleViewMode() {
+  const idx = VIEW_MODES.indexOf(state.viewMode);
+  state.viewMode = VIEW_MODES[(idx + 1) % VIEW_MODES.length];
+  applyViewMode();
+  updateMemoryStatus(false);
+  showToast(`View mode: ${VIEW_LABELS[state.viewMode]}`);
+}
+
+function mergeSeedKB(existing) {
+  const out = Array.isArray(existing) ? existing.filter(x => x && typeof x === 'object' && typeof x.title === 'string').map(x => ({
+    id: String(x.id || 'kb_' + Math.random().toString(36).slice(2, 8)),
+    tag: String(x.tag || 'General'),
+    title: String(x.title || 'KB Entry'),
+    url: typeof x.url === 'string' ? x.url : '',
+    quote: typeof x.quote === 'string' ? x.quote : '',
+    script: typeof x.script === 'string' ? x.script : '',
+    text: typeof x.text === 'string' ? x.text : String(x.quote || ''),
+    custom: !!x.custom
+  })) : [];
+  const ids = new Set(out.map(k => k.id));
+  DEFAULT_KB_SEED.forEach(s => { if (!ids.has(s.id)) out.push({ ...s }); });
+  return out;
+}
+
+function getInMemorySnapshotData() {
+  // Intentionally excludes `history` to keep backups lean and prevent recursive growth.
+  return {
+    schemaVersion: 14,
+    agentName: state.agentName,
+    savedAt: Date.now(),
+    members: state.members,
+    activeMemberId: state.activeMemberId,
+    activeChannel: state.activeChannel,
+    wfm: state.wfm,
+    i3s: state.i3s,
+    trainings: state.trainings,
+    kb: state.kb,
+    qa: state.qa,
+    comms: state.comms.slice(-80),
+    promptConfig: state.promptConfig,
+    templates: state.templates,
+    customBots: state.customBots,
+    disabledBots: Array.from(state.disabledBots),
+    botChats: state.botChats,
+    botLayouts: state.botLayouts,
+    shiftCalls: state.shiftCalls,
+    handleDurations: state.handleDurations.slice(-200),
+    acwWraps: state.acwWraps.slice(-200),
+    viewMode: state.viewMode,
+    highContrast: state.highContrast,
+    audit: state.audit.slice(-200),
+    scrubReport: state.scrubReport.slice(-100)
+  };
+}
+
+function sanitizeMember(m) {
+  if (!m || typeof m !== 'object') return null;
+  return {
+    id: String(m.id || 'm_' + Date.now() + Math.random().toString(36).slice(2, 6)),
+    label: scrubPHI(String(m.label || 'Member')).slice(0, 60),
+    notes: scrubPHI(String(m.notes || '')),
+    needs: Array.isArray(m.needs) ? m.needs.filter(n => n && typeof n === 'object').map(n => ({
+      note: scrubPHI(String(n.note || '')),
+      done: !!n.done
+    })) : [],
+    events: Array.isArray(m.events) ? m.events.filter(ev => ev && typeof ev === 'object').map(ev => ({
+      id: String(ev.id || 'ev_' + Math.random().toString(36).slice(2, 7)),
+      code: String(ev.code || 'DEMO-EVT-GRV-ACC-01'),
+      label: scrubPHI(String(ev.label || 'Event')),
+      route: scrubPHI(String(ev.route || '')),
+      phiScrubbed: !!ev.phiScrubbed,
+      routed: !!ev.routed,
+      ts: typeof ev.ts === 'number' ? ev.ts : Date.now()
+    })) : []
+  };
+}
+
+function applyInMemorySnapshotData(d) {
+  if (!d || typeof d !== 'object' || Array.isArray(d)) throw new Error('Invalid in-memory snapshot');
+  if (Array.isArray(d.members)) {
+    state.members = d.members.map(sanitizeMember).filter(Boolean).slice(0, MAX_FAMILY_MEMBERS);
+  }
+  if (typeof d.agentName === 'string') state.agentName = d.agentName.slice(0, 60);
+  if (d.activeMemberId !== undefined) state.activeMemberId = d.activeMemberId;
+  if (typeof d.activeChannel === 'string' && ALL_CHANNELS[d.activeChannel]) state.activeChannel = d.activeChannel;
+  if (d.wfm && typeof d.wfm === 'object') {
+    state.wfm = {
+      adherence: Number.isFinite(Number(d.wfm.adherence)) ? Math.max(0, Math.min(100, Number(d.wfm.adherence))) : 91.8,
+      elapsedHours: Number.isFinite(Number(d.wfm.elapsedHours)) ? Math.max(0.5, Math.min(8, Number(d.wfm.elapsedHours))) : 4.5,
+      breakWindow: typeof d.wfm.breakWindow === 'string' ? d.wfm.breakWindow : '10:15 PST',
+      schedule: Array.isArray(d.wfm.schedule) ? d.wfm.schedule.filter(s => s && typeof s === 'object').map(s => ({
+        time: String(s.time || ''),
+        activity: scrubPHI(String(s.activity || ''))
+      })) : state.wfm.schedule
+    };
+  }
+  if (Array.isArray(d.i3s) && d.i3s.length) {
+    state.i3s = d.i3s.filter(x => x && typeof x === 'object').map(x => ({
+      id: String(x.id || 'i3s_' + Math.random().toString(36).slice(2, 6)),
+      label: String(x.label || 'Audit item'),
+      pts: Number.isFinite(Number(x.pts)) ? Number(x.pts) : 10,
+      done: !!x.done
+    }));
+  }
+  if (Array.isArray(d.trainings)) {
+    state.trainings = d.trainings.filter(t => t && typeof t === 'object').map(t => ({
+      title: scrubPHI(String(t.title || 'Module')),
+      hours: Number.isFinite(Number(t.hours)) ? Number(t.hours) : 1,
+      status: String(t.status || 'Pending'),
+      due: String(t.due || 'TBD'),
+      code: String(t.code || 'OFF-TRNG-03')
+    }));
+  }
+  if (Array.isArray(d.kb)) state.kb = mergeSeedKB(d.kb);
+  if (d.qa && typeof d.qa === 'object') {
+    state.qa = {
+      score: Number.isFinite(Number(d.qa.score)) ? Number(d.qa.score) : 92,
+      flags: Array.isArray(d.qa.flags) ? d.qa.flags.map(f => scrubPHI(String(f))) : [],
+      coachings: Array.isArray(d.qa.coachings) ? d.qa.coachings.filter(c => c && typeof c === 'object').map(c => ({
+        title: scrubPHI(String(c.title || 'Coaching')),
+        due: String(c.due || 'Pending'),
+        done: !!c.done
+      })) : []
+    };
+  }
+  if (Array.isArray(d.comms)) {
+    state.comms = d.comms.filter(c => c && typeof c === 'object' && typeof c.text === 'string').map(c => ({
+      id: String(c.id || 'c_' + Math.random().toString(36).slice(2, 7)),
+      kind: ALLOWED_COMM_KINDS.has(c.kind) ? c.kind : '',
+      sender: String(c.sender || 'SYSTEM'),
+      text: scrubPHI(c.text),
+      ts: Number.isFinite(Number(c.ts)) ? Number(c.ts) : Date.now()
+    }));
+  }
+  if (d.promptConfig && typeof d.promptConfig === 'object') {
+    state.promptConfig = {
+      header: String(d.promptConfig.header || state.promptConfig.header),
+      notes: scrubPHI(String(d.promptConfig.notes ?? state.promptConfig.notes))
+    };
+  }
+  if (d.templates && typeof d.templates === 'object' && !Array.isArray(d.templates)) {
+    const cleanTpls = { ...DEFAULT_TEMPLATES };
+    ['vdi', 'adherence', 'escalation'].forEach(k => {
+      if (typeof d.templates[k] === 'string') cleanTpls[k] = scrubPHI(d.templates[k]).slice(0, 600);
+    });
+    state.templates = cleanTpls;
+  }
+  if (Array.isArray(d.customBots)) {
+    state.customBots = d.customBots.filter(b => b && typeof b === 'object' && b.name).map(b => ({
+      id: normalizeBotId(b.id || 'b_' + Date.now() + Math.random().toString(36).slice(2, 5)),
+      name: String(b.name).slice(0, 40),
+      icon: String(b.icon || '🤖').slice(0, 4),
+      desc: String(b.desc || 'Custom bot').slice(0, 100),
+      prompt: scrubPHI(String(b.prompt || 'Provide concise [DEMO ONLY] Sample Plan guidance.'))
+    }));
+  }
+  if (Array.isArray(d.disabledBots)) state.disabledBots = new Set(d.disabledBots.map(normalizeBotId));
+  if (d.botChats && typeof d.botChats === 'object') state.botChats = d.botChats;
+  if (d.botLayouts && typeof d.botLayouts === 'object') state.botLayouts = d.botLayouts;
+  if (typeof d.shiftCalls === 'number' && Number.isFinite(d.shiftCalls)) state.shiftCalls = Math.max(0, Math.floor(d.shiftCalls));
+  if (Array.isArray(d.handleDurations)) state.handleDurations = d.handleDurations.filter(n => Number.isFinite(Number(n))).map(Number);
+  if (Array.isArray(d.acwWraps)) state.acwWraps = d.acwWraps.filter(n => Number.isFinite(Number(n))).map(Number);
+  if (typeof d.viewMode === 'string' && VIEW_MODES.includes(d.viewMode)) state.viewMode = d.viewMode;
+  if (typeof d.highContrast === 'boolean') state.highContrast = d.highContrast;
+  if (Array.isArray(d.audit)) state.audit = d.audit.filter(a => a && typeof a === 'object').slice(-200);
+  const el = $('#i3sChecklist');
+  if (el) delete el.dataset.bound;
+  const adhInput = $('#inputCurrentAdh');
+  if (adhInput) adhInput.value = Number(state.wfm.adherence).toFixed(1);
+  const hrsInput = $('#elapsedShiftHours');
+  if (hrsInput) hrsInput.value = String(state.wfm.elapsedHours);
+  const brk = $('#breakWindowVal');
+  if (brk) brk.textContent = state.wfm.breakWindow;
+}
+
+function snapshotState() {
+  return JSON.stringify(getInMemorySnapshotData());
+}
+
+function pushHistory(label) {
+  try {
+    const snap = snapshotState();
+    state.history = state.history.slice(0, state.historyIdx + 1);
+    state.history.push({ label: String(label || 'change'), snap });
+    if (state.history.length > 40) {
+      state.history.shift();
+      state.historyIdx = state.history.length - 1;
+    } else {
+      state.historyIdx = state.history.length - 1;
+    }
+    updateUndoRedoButtons();
+  } catch (e) {}
+}
+
+function applySnapshot(snap) {
+  try {
+    applyInMemorySnapshotData(JSON.parse(snap));
+    updateMemoryStatus(false);
+    applyViewMode();
+    calculateAdherenceRecovery();
+    notify();
+    restoreInMemoryBotWindows();
+  } catch (e) {
+    showToast('Unable to restore snapshot', 'error');
+  }
+}
+
+function undoLast() {
+  if (state.historyIdx > 0) {
+    state.historyIdx--;
+    applySnapshot(state.history[state.historyIdx].snap);
+    logAudit('UNDO', state.history[state.historyIdx].label);
+    renderAudit();
+    showToast('Undo applied');
+  }
+}
+
+function redoLast() {
+  if (state.historyIdx < state.history.length - 1) {
+    state.historyIdx++;
+    applySnapshot(state.history[state.historyIdx].snap);
+    logAudit('REDO', state.history[state.historyIdx].label);
+    renderAudit();
+    showToast('Redo applied');
+  }
+}
+
+function updateMemoryStatus(manual = false) {
+  const pill = $('#autoSavePill');
+  if (pill) { pill.textContent = 'Memory only'; pill.title = 'Nothing is written to browser storage.'; }
+  if (manual) showToast('This preview keeps state only in memory.');
+  updateSyncStatusUI();
+}
+
+function initializeMemoryOnly() { /* Start with fresh in-memory demo state. */ }
+
+function debouncedAutoSave() {
+  clearTimeout(window._as);
+  window._as = setTimeout(() => updateMemoryStatus(false), 1200);
+}
+
+function gradeLetter(score) {
+  if (score >= 95) return { letter: 'A+', cls: '' };
+  if (score >= 90) return { letter: 'A', cls: '' };
+  if (score >= 85) return { letter: 'B', cls: 'warn' };
+  if (score >= 75) return { letter: 'C', cls: 'warn' };
+  return { letter: 'D', cls: 'bad' };
+}
+
+function toggleNeedDone(needIdx, checked) {
+  const m = getActiveMember();
+  if (!m || !m.needs?.[needIdx]) return;
+  pushHistory('toggle-need');
+  m.needs[needIdx].done = !!checked;
+  updateMemoryStatus(false);
+  renderMemberBar();
+  renderMemberDetail();
+}
+
+function deleteNeed(needIdx) {
+  const m = getActiveMember();
+  if (!m || !m.needs?.[needIdx]) return;
+  pushHistory('delete-need');
+  const [removed] = m.needs.splice(needIdx, 1);
+  logAudit('DEL_NEED', removed?.note || 'Parking lot item');
+  updateMemoryStatus(false);
+  renderMemberBar();
+  renderMemberDetail();
+  renderAudit();
+}
+
+function toggleEventFlag(evIdx, flag, checked) {
+  const m = getActiveMember();
+  if (!m || !m.events?.[evIdx]) return;
+  pushHistory('toggle-event-flag');
+  m.events[evIdx][flag] = !!checked;
+  logAudit('EVENT_FLAG', `${m.events[evIdx].code} ${flag}=${checked}`);
+  updateMemoryStatus(false);
+  renderMemberDetail();
+  renderAudit();
+}
+
+function deleteMemberEvent(evIdx) {
+  const m = getActiveMember();
+  if (!m || !m.events?.[evIdx]) return;
+  pushHistory('delete-event');
+  const [ev] = m.events.splice(evIdx, 1);
+  logAudit('DEL_EVENT', ev?.code || 'event');
+  updateMemoryStatus(false);
+  renderMemberDetail();
+  renderAudit();
+}
+
+function renderMemberBar() {
+  const cap = $('#memberCapPill');
+  if (cap) cap.textContent = `${state.members.length}/${MAX_FAMILY_MEMBERS} Family`;
+  const tabs = $('#memberTabs');
+  if (!tabs) return;
+  tabs.innerHTML = '';
+  state.members.forEach(m => {
+    const openNeeds = (m.needs || []).filter(n => !n.done).length;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'member-tab' + (m.id === state.activeMemberId ? ' active' : '');
+    btn.innerHTML = `<span>👤 ${escapeHTML(m.label)}</span>` + (openNeeds > 0 ? `<span class="badge">${openNeeds}</span>` : '');
+    btn.onclick = () => { state.activeMemberId = m.id; notify(); };
+    tabs.appendChild(btn);
+  });
+}
+
+function renderMemberDetail() {
+  const m = getActiveMember();
+  const titleEl = $('#activeMemberName');
+  if (titleEl) titleEl.textContent = m ? m.label : 'None';
+  const box = $('#memberDetail');
+  if (!box) return;
+  if (!m) {
+    box.innerHTML = '<div class="prep-section">Click <strong>+ Member</strong> to start tracking up to 6 family members (sensitive data scrubbed).</div>';
+    return;
+  }
+  const needs = Array.isArray(m.needs) ? m.needs : [];
+  const events = Array.isArray(m.events) ? m.events : [];
+  const needsHtml = needs.length
+    ? needs.map((n, i) => `
+      <div class="need-item ${n.done ? 'done' : ''}">
+        <label style="display:flex;align-items:center;gap:6px;flex:1;cursor:pointer;">
+          <input type="checkbox" style="width:auto;" ${n.done ? 'checked' : ''} data-need-toggle="${i}">
+          <span>${escapeHTML(n.note)}</span>
+        </label>
+        <button type="button" class="btn-mini red" title="Remove item" data-need-del="${i}">×</button>
+      </div>`).join('')
+    : '<div style="font-size:.73rem;color:var(--text-secondary);">No parking lot items.</div>';
+
+  const eventsHtml = events.length
+    ? events.map((ev, i) => `
+      <div class="event-item ${ev.routed ? 'routed' : ''}">
+        <div class="ev-head">
+          <span class="ev-code">${escapeHTML(ev.code)}</span>
+          <span style="flex:1;font-weight:700;">${escapeHTML(ev.label)}</span>
+          <button type="button" class="btn-mini red" title="Delete event" data-ev-del="${i}">×</button>
+        </div>
+        ${ev.route ? `<div class="ev-route">${escapeHTML(ev.route)}</div>` : ''}
+        <div class="checklist">
+          <label><input type="checkbox" ${ev.phiScrubbed ? 'checked' : ''} data-ev-flag="phiScrubbed" data-ev-idx="${i}"> sensitive data scrubbed</label>
+          <label><input type="checkbox" ${ev.routed ? 'checked' : ''} data-ev-flag="routed" data-ev-idx="${i}"> Routed in Sample Case System</label>
+        </div>
+      </div>`).join('')
+    : '<div style="font-size:.73rem;color:var(--text-secondary);">No events logged yet.</div>';
+
+  const notesHtml = m.notes ? `<div class="prep-section" style="margin-bottom:8px;"><strong>Member Notes:</strong> ${escapeHTML(m.notes)}</div>` : '';
+  box.innerHTML = `${notesHtml}<div class="member-detail-grid"><div><div class="prep-section"><strong>Parking Lot (${needs.filter(n => !n.done).length} open)</strong></div>${needsHtml}</div><div><div class="prep-section"><strong>Events (${events.length})</strong></div>${eventsHtml}</div></div>`;
+}
+
+function bindMemberDetailEvents() {
+  const box = $('#memberDetail');
+  if (!box || box.dataset.bound) return;
+  box.dataset.bound = '1';
+  box.addEventListener('change', e => {
+    const t = e.target;
+    if (t.matches('[data-need-toggle]')) toggleNeedDone(Number(t.dataset.needToggle), t.checked);
+    else if (t.matches('[data-ev-flag]')) toggleEventFlag(Number(t.dataset.evIdx), t.dataset.evFlag, t.checked);
+  });
+  box.addEventListener('click', e => {
+    const delNeed = e.target.closest('[data-need-del]');
+    const delEv = e.target.closest('[data-ev-del]');
+    if (delNeed) deleteNeed(Number(delNeed.dataset.needDel));
+    else if (delEv) deleteMemberEvent(Number(delEv.dataset.evDel));
+  });
+}
+
+function renderChannelStrip() {
+  const strip = $('#eventsChannelStrip');
+  const note = $('#eventsChannelNote');
+  if (strip) {
+    strip.innerHTML = Object.values(ALL_CHANNELS).map(c =>
+      `<button type="button" class="channel-pill ${state.activeChannel === c.id ? 'active' : ''}" data-channel="${c.id}">${c.icon} ${escapeHTML(c.name)}</button>`
+    ).join('');
+  }
+  const active = ALL_CHANNELS[state.activeChannel] || ALL_CHANNELS.phone;
+  if (note) note.textContent = `${active.icon} ${active.name}: ${active.note}`;
+}
+
+function setCommsFilter(f) {
+  state.commsFilter = ['all', 'urgent', 'wfm', 'reply'].includes(f) ? f : 'all';
+  $$('[data-comm-filter]').forEach(btn => btn.classList.toggle('active-filter', btn.dataset.commFilter === state.commsFilter));
+  renderComms();
+}
+
+function renderComms() {
+  const feed = $('#commsFeed');
+  if (!feed) return;
+  const q = ($('#commsSearchInput')?.value || '').trim().toLowerCase();
+  const list = state.comms.slice().reverse().filter(c => {
+    if (state.commsFilter !== 'all' && c.kind !== state.commsFilter) return false;
+    if (q && !(String(c.sender || '') + ' ' + String(c.text || '')).toLowerCase().includes(q)) return false;
+    return true;
+  });
+  if (!list.length) {
+    feed.innerHTML = '<div style="font-size:.74rem;color:var(--text-secondary);padding:8px;">No messages match this filter.</div>';
+    return;
+  }
+  feed.innerHTML = list.map(c => {
+    const cls = ALLOWED_COMM_KINDS.has(c.kind) ? c.kind : '';
+    const timeStr = new Date(c.ts).toLocaleTimeString('en-US', { timeZone: 'America/Los_Angeles', hour12: false });
+    return `<div class="comm-item ${cls}">
+      <div class="comm-meta"><strong>${escapeHTML(c.sender)}</strong><span>${timeStr}</span></div>
+      <div>${renderMarkdownLite(c.text)}</div>
+      <div style="display:flex;gap:4px;margin-top:5px;flex-wrap:wrap;">
+        <button type="button" class="btn-mini" data-comm-act="draft" data-comm-id="${escapeHTML(c.id)}">↳ Draft</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function clearCommsFeed() {
+  openModal(`<h3>Clear Comms Feed?</h3><p style="font-size:.78rem;color:var(--text-secondary);">Removes messages currently displayed in Comms &amp; Sup AI.</p>
+    <div class="modal-actions"><button type="button" class="dispatch-btn" onclick="closeModal()">Cancel</button><button type="button" class="dispatch-btn purge" id="clrCommsConfirm">Clear Feed</button></div>`);
+  const btn = $('#clrCommsConfirm');
+  if (btn) btn.onclick = () => {
+    pushHistory('clear-comms');
+    state.comms = [];
+    state.unreadComms = 0;
+    updateUnreadBadges();
+    logAudit('COMMS_CLEAR', 'Feed cleared');
+    updateMemoryStatus(false);
+    renderComms();
+    renderAudit();
+    closeModal();
+    showToast('Comms feed cleared');
+  };
+}
+
+function renderTrainingQA() {
+  const doneCount = state.trainings.filter(t => String(t.status).includes('Completed')).length;
+  const hrsTotal = state.trainings.reduce((a, b) => a + (Number(b.hours) || 0), 0);
+  if ($('#lmsStatsBar')) {
+    $('#lmsStatsBar').innerHTML = `
+      <span class="lms-stat-pill">Modules: ${state.trainings.length}</span>
+      <span class="lms-stat-pill" style="color:var(--emerald);">Completed: ${doneCount}</span>
+      <span class="lms-stat-pill" style="color:var(--cyan);">Hours: ${hrsTotal.toFixed(1)}</span>`;
+  }
+  const tbody = $('#lmsTableBody');
+  if (tbody) {
+    tbody.innerHTML = state.trainings.map((t, i) => `
+      <tr>
+        <td>${escapeHTML(t.title)}</td>
+        <td>${escapeHTML(t.hours)}</td>
+        <td>${escapeHTML(t.status)}</td>
+        <td>${escapeHTML(t.due)}</td>
+        <td>${escapeHTML(t.code)}</td>
+        <td>
+          <button type="button" class="btn-mini green" title="Mark Completed" data-tr-done="${i}">✓</button>
+          <button type="button" class="btn-mini red" title="Delete" data-tr-del="${i}">×</button>
+        </td>
+      </tr>`).join('');
+  }
+  const qa = $('#qaContent');
+  if (qa) {
+    const flagsHtml = state.qa.flags.length
+      ? state.qa.flags.map((f, i) => `<div class="need-item"><span>${escapeHTML(f)}</span><button type="button" class="btn-mini red" data-qa-flag-del="${i}">×</button></div>`).join('')
+      : '<div style="font-size:.73rem;color:var(--text-secondary);">No active QA flags.</div>';
+    const coachHtml = state.qa.coachings.length
+      ? state.qa.coachings.map((c, i) => `
+        <div class="coaching-box ${c.done ? 'completed' : ''}">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;flex:1;">
+            <input type="checkbox" style="width:auto;" ${c.done ? 'checked' : ''} data-coach-toggle="${i}">
+            <span><strong>${escapeHTML(c.title)}</strong> <span style="color:var(--text-secondary);">(${escapeHTML(c.due)})</span></span>
+          </label>
+          <button type="button" class="btn-mini red" data-coach-del="${i}">×</button>
+        </div>`).join('')
+      : '<div style="font-size:.73rem;color:var(--text-secondary);">No coaching items.</div>';
+    qa.innerHTML = `<div style="margin-bottom:6px;">QA Score: <strong>${escapeHTML(state.qa.score)}/100</strong></div><div class="prep-section"><strong>Flags</strong></div>${flagsHtml}<div class="prep-section" style="margin-top:8px;"><strong>Coaching Items</strong></div>${coachHtml}`;
+  }
+  const hedis = $('#hedisList');
+  if (hedis) {
+    hedis.innerHTML = Object.values(HEDIS_ALERTS).map(h =>
+      `<div class="hedis-row"><span><strong>${escapeHTML(h.code)}</strong> — ${escapeHTML(h.name)}</span><div style="display:flex;gap:6px;align-items:center;"><span style="color:var(--cyan);font-weight:700;">${escapeHTML(h.due)}</span><button type="button" class="btn-mini" data-hedis-draft="${escapeHTML(h.code + ' - ' + h.name + ' (' + h.due + ')')}">↳ Draft</button></div></div>`
+    ).join('');
+  }
+}
+
+function renderWfm() {
+  const el = $('#wfmScheduleList');
+  if (!el) return;
+  el.innerHTML = state.wfm.schedule.length
+    ? state.wfm.schedule.map(s => `<div><strong>${escapeHTML(s.time)}</strong> — ${escapeHTML(s.activity)}</div>`).join('')
+    : '<div style="color:var(--text-secondary);">No schedule rows set.</div>';
+}
+
+function renderScorecard() {
+  const i3sPts = state.i3s.filter(x => x.done).reduce((a, b) => a + (Number(b.pts) || 0), 0);
+  const i3sG = gradeLetter(i3sPts);
+  if ($('#kpiI3sVal')) $('#kpiI3sVal').innerHTML = `${i3sPts}<span style="font-size:.9rem;color:var(--text-secondary);">/100</span>`;
+  if ($('#kpiI3sBadge')) { $('#kpiI3sBadge').textContent = `${i3sPts} / 100`; $('#kpiI3sBadge').className = 'kpi-badge ' + i3sG.cls; }
+  if ($('#kpiI3sBar')) { $('#kpiI3sBar').style.width = `${Math.min(100, i3sPts)}%`; $('#kpiI3sBar').style.background = i3sPts >= 90 ? 'var(--emerald)' : i3sPts >= 75 ? 'var(--amber)' : 'var(--cyan)'; }
+  if ($('#kpiI3sGrade')) { $('#kpiI3sGrade').textContent = i3sG.letter; $('#kpiI3sGrade').className = 'grade-pill ' + i3sG.cls; }
+
+  const adh = Number(state.wfm.adherence ?? 91.8);
+  const adhG = gradeLetter(adh >= 93 ? 95 : adh >= 90 ? 86 : 70);
+  if ($('#kpiAdhVal')) {
+    $('#kpiAdhVal').textContent = `${adh.toFixed(1)}%`;
+    $('#kpiAdhVal').style.color = adh >= 93 ? 'var(--emerald)' : adh >= 90 ? 'var(--amber)' : 'var(--red)';
+  }
+  if ($('#kpiAdhBar')) {
+    $('#kpiAdhBar').style.width = `${Math.min(100, adh)}%`;
+    $('#kpiAdhBar').style.background = adh >= 93 ? 'var(--emerald)' : adh >= 90 ? 'var(--amber)' : 'var(--red)';
+  }
+  if ($('#kpiAdhGrade')) { $('#kpiAdhGrade').textContent = adhG.letter; $('#kpiAdhGrade').className = 'grade-pill ' + adhG.cls; }
+  if ($('#kpiAdhBadge')) { $('#kpiAdhBadge').textContent = adh >= 93 ? 'ON TARGET' : 'BELOW TARGET'; $('#kpiAdhBadge').className = 'kpi-badge ' + adhG.cls; }
+
+  const avgAcw = state.acwWraps.length ? Math.round(state.acwWraps.reduce((a, b) => a + b, 0) / state.acwWraps.length) : 0;
+  const acwScore = avgAcw <= 60 ? 96 : avgAcw <= 75 ? 85 : 68;
+  const acwG = gradeLetter(acwScore);
+  if ($('#kpiAcwGrade')) { $('#kpiAcwGrade').textContent = acwG.letter; $('#kpiAcwGrade').className = 'grade-pill ' + acwG.cls; }
+  if ($('#kpiAcwBadge')) { $('#kpiAcwBadge').textContent = state.acwWraps.length ? (avgAcw <= 60 ? 'ON TARGET' : 'OVER 60s') : 'STANDBY'; $('#kpiAcwBadge').className = 'kpi-badge ' + acwG.cls; }
+  if ($('#kpiAcwBar')) {
+    $('#kpiAcwBar').style.width = `${Math.min(100, (state.acwSeconds / 60) * 100)}%`;
+    $('#kpiAcwBar').style.background = state.acwSeconds > 60 ? 'var(--red)' : state.acwSeconds > 45 ? 'var(--amber)' : 'var(--cyan)';
+  }
+  if ($('#kpiAcwDetail')) $('#kpiAcwDetail').textContent = `Wraps Logged: ${state.acwWraps.length} | Avg ACW: ${avgAcw}s`;
+
+  if ($('#shiftCallCount')) $('#shiftCallCount').textContent = String(state.shiftCalls || 0);
+  if ($('#callHandleDigits')) $('#callHandleDigits').textContent = fmtSec(state.callSeconds || 0);
+  const avgHandle = state.handleDurations.length ? Math.round(state.handleDurations.reduce((a, b) => a + b, 0) / state.handleDurations.length) : 0;
+  if ($('#avgHandleDigits')) $('#avgHandleDigits').textContent = fmtSec(avgHandle);
+
+  const overallScore = Math.round(((adh >= 93 ? 95 : adh) + acwScore + i3sPts) / 3);
+  const overG = gradeLetter(overallScore);
+  if ($('#overallGradePill')) { $('#overallGradePill').textContent = `GRADE: ${overG.letter}`; $('#overallGradePill').className = 'grade-pill ' + overG.cls; }
+
+  const list = $('#i3sChecklist');
+  if (list && !list.dataset.bound) {
+    list.dataset.bound = '1';
+    list.innerHTML = state.i3s.map((item, idx) =>
+      `<label class="i3s-item ${item.done ? 'checked' : ''}"><input type="checkbox" ${item.done ? 'checked' : ''} data-i3s-idx="${idx}"><span>${escapeHTML(item.label)}</span><span class="pts">+${escapeHTML(item.pts)}</span></label>`
+    ).join('');
+  }
+}
+
+function getKBTags() {
+  const tags = new Set(['All']);
+  state.kb.forEach(k => { if (k.tag) tags.add(k.tag); });
+  return Array.from(tags);
+}
+
+function renderKBTagFilters() {
+  const wrap = $('#kbTagFilters');
+  if (!wrap) return;
+  const tags = getKBTags();
+  if (!tags.includes(state.kbActiveTag)) state.kbActiveTag = 'All';
+  wrap.innerHTML = tags.map(t =>
+    `<button type="button" class="chip ${state.kbActiveTag === t ? 'active' : ''}" data-kb-tag="${escapeHTML(t)}">${escapeHTML(t)}</button>`
+  ).join('');
+}
+
+function renderKBCardHTML(k, isHit = false) {
+
+  return `<div class="${isHit ? 'brain-hit' : 'kb-item'}">
+    <div class="kb-head">
+      <span class="kb-title">${escapeHTML(k.title)}</span>
+      <span class="kb-tag">${escapeHTML(k.tag || 'General')}</span>
+    </div>
+    ${k.quote ? `<div class="kb-quote"><strong>Quote:</strong> ${escapeHTML(k.quote)}</div>` : ''}
+    ${k.script ? `<div class="kb-script"><strong>Script:</strong> ${escapeHTML(k.script)}</div>` : ''}
+    ${k.text && k.text !== k.quote ? `<div style="margin-top:3px;color:var(--text-secondary);font-size:.73rem;">${escapeHTML(k.text)}</div>` : ''}
+
+    <div class="kb-actions">
+      <button type="button" class="btn-mini" data-kb-act="draft" data-kb-id="${escapeHTML(k.id)}">↳ Insert Draft</button>
+      <button type="button" class="btn-mini" data-kb-act="bot" data-kb-id="${escapeHTML(k.id)}">🤖 Send to Bot</button>
+      <button type="button" class="btn-mini" data-kb-act="edit" data-kb-id="${escapeHTML(k.id)}">✎ Edit</button>
+      <button type="button" class="btn-mini red" data-kb-act="del" data-kb-id="${escapeHTML(k.id)}">×</button>
+    </div>
+  </div>`;
+}
+
+function renderKB() {
+  renderKBTagFilters();
+  const listEl = $('#kbList');
+  if (!listEl) return;
+  const filtered = state.kbActiveTag === 'All' ? state.kb : state.kb.filter(k => k.tag === state.kbActiveTag);
+  listEl.innerHTML = filtered.length
+    ? filtered.map(k => renderKBCardHTML(k, false)).join('')
+    : '<div style="font-size:.75rem;color:var(--text-secondary);padding:6px;">No KB entries under this tag.</div>';
+}
+
+function renderPromptBox() {
+  const box = $('#promptBox');
+  if (box) box.value = `${state.promptConfig.header}\nLOB: ${LOCKED_LOB}\nNotes: ${state.promptConfig.notes}\n${agentStamp()}`;
+}
+
+function renderAudit() {
+  const box = $('#auditBox');
+  if (!box) return;
+  box.value = state.audit.slice(-60).map(a => {
+    const t = new Date(a.ts || Date.now()).toLocaleTimeString('en-US', { timeZone: 'America/Los_Angeles', hour12: false });
+    return `[${t}] [${a.action}] ${a.detail}`;
+  }).join('\n');
+}
+
+function notify() {
+  renderMemberBar();
+  renderMemberDetail();
+  renderChannelStrip();
+  renderComms();
+  renderTrainingQA();
+  renderWfm();
+  renderScorecard();
+  renderKB();
+  runBrainSearch();
+  renderPromptBox();
+  renderAudit();
+  renderBotHub();
+  updateRolePill();
+  updateUndoRedoButtons();
+  updateUnreadBadges();
+}
+
+class Timer {
+  constructor(sec, onTick, onDone, countUp = false) {
+    this.total = sec;
+    this.remaining = sec;
+    this.countUp = !!countUp;
+    this.running = false;
+    this.onTick = onTick || (() => {});
+    this.onDone = onDone || (() => {});
+    this._iv = null;
+    this.onTick(sec);
+  }
+  start() {
+    if (this.running) return;
+    this.running = true;
+    if (this.countUp) {
+      const startBase = Date.now() - this.remaining * 1000;
+      this._iv = setInterval(() => {
+        this.remaining = Math.max(0, (Date.now() - startBase) / 1000);
+        this.onTick(this.remaining);
+      }, 250);
+    } else {
+      const end = Date.now() + this.remaining * 1000;
+      this._iv = setInterval(() => {
+        this.remaining = Math.max(0, (end - Date.now()) / 1000);
+        this.onTick(this.remaining);
+        if (this.remaining <= 0) {
+          this.pause();
+          this.onDone();
+        }
+      }, 250);
+    }
+    updateTimerStatusText();
+    broadcastTimerState(true);
+  }
+  pause() {
+    clearInterval(this._iv);
+    this._iv = null;
+    this.running = false;
+    updateTimerStatusText();
+    broadcastTimerState(true);
+  }
+  reset() {
+    this.pause();
+    this.remaining = this.countUp ? 0 : this.total;
+    if (this === window.timers?.hold) {
+      state.holdWarned15 = false;
+      $('#holdTimerBox')?.classList.remove('alert-flash');
+      $('#holdTimerDigits')?.classList.remove('warning');
+    }
+    this.onTick(this.remaining);
+    updateTimerStatusText();
+    broadcastTimerState(true);
+  }
+  set(sec) {
+    this.pause();
+    this.total = sec;
+    this.remaining = sec;
+    this.onTick(sec);
+    updateTimerStatusText();
+    broadcastTimerState(true);
+  }
+}
+
+function updateTimerStatusText() {
+  const el = $('#timerStatus');
+  if (!el || !window.timers) return;
+  const active = [];
+  if (window.timers.hold?.running) active.push('HOLD');
+  if (window.timers.acw?.running) active.push('ACW');
+  if (window.timers.call?.running) active.push('CALL');
+  if (window.timers.aux?.running) active.push('AUX');
+  el.textContent = active.length ? `Active: ${active.join(' · ')}` : 'Timers Standby';
+  el.style.color = active.includes('HOLD') ? 'var(--amber)' : active.length ? 'var(--cyan)' : 'var(--emerald)';
+}
+
+function broadcastTimerState(force = false) {
+  const now = Date.now();
+  if (!force && now - lastTimerBroadcast < 900) return;
+  lastTimerBroadcast = now;
+  if (!window.timers) return;
+  postBus('timer-sync', {
+    hold: window.timers.hold?.remaining ?? 120,
+    holdRunning: !!window.timers.hold?.running,
+    acw: window.timers.acw?.remaining ?? 0,
+    acwRunning: !!window.timers.acw?.running,
+    aux: window.timers.aux?.remaining ?? 300,
+    auxRunning: !!window.timers.aux?.running,
+    call: window.timers.call?.remaining ?? 0,
+    callRunning: !!window.timers.call?.running
+  });
+}
+
+let audioCtx = null;
+function playChime(freq = 880, type = 'sine', dur = 0.2) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + dur);
+  } catch (e) {}
+}
+
+function switchTab(tab) {
+  state.activeTab = tab;
+  $$('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  $$('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + tab));
+  if (tab === 'comms') {
+    state.unreadComms = 0;
+    updateUnreadBadges();
+  }
+}
+
+function openModal(html) {
+  const c = $('#modalContent');
+  const b = $('#modalBackdrop');
+  if (!c || !b) return;
+  c.innerHTML = html;
+  b.dataset.backdropDown = '0';
+  b.classList.add('show');
+  const firstInput = c.querySelector('input,textarea,select,button');
+  if (firstInput) setTimeout(() => { try { firstInput.focus(); } catch (e) {} }, 20);
+}
+
+function closeModal() {
+  const b = $('#modalBackdrop');
+  if (b) {
+    b.dataset.backdropDown = '0';
+    b.classList.remove('show');
+  }
+}
+
+function toggleBotHub() {
+  const hub = $('#jotHub');
+  if (!hub) return;
+  hub.classList.toggle('open');
+  renderBotHub();
+}
+
+function saveBotLayout(win, id) {
+  if (!win) return;
+  const r = win.getBoundingClientRect();
+  state.botLayouts[id] = {
+    open: true,
+    left: Math.max(0, Math.round(r.left)),
+    top: Math.max(0, Math.round(r.top)),
+    width: Math.max(290, Math.round(r.width)),
+    height: Math.max(220, Math.round(r.height)),
+    collapsed: win.classList.contains('collapsed')
+  };
+  debouncedAutoSave();
+}
+
+function focusBotWindow(win, id) {
+  $$('.fwin').forEach(w => w.classList.remove('focused'));
+  win.classList.add('focused');
+  win.style.zIndex = String(++zCounter);
+  if (id) state.lastFocusedBotId = id;
+}
+
+function makeDraggable(win, handle, id) {
+  handle.addEventListener('pointerdown', e => {
+    if (e.target.closest('button')) return;
+    focusBotWindow(win, id);
+    const rect = win.getBoundingClientRect();
+    const ox = e.clientX - rect.left;
+    const oy = e.clientY - rect.top;
+    try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+    const onMove = ev => {
+      const maxX = Math.max(0, window.innerWidth - 90);
+      const maxY = Math.max(0, window.innerHeight - 44);
+      win.style.left = Math.max(0, Math.min(maxX, ev.clientX - ox)) + 'px';
+      win.style.top = Math.max(0, Math.min(maxY, ev.clientY - oy)) + 'px';
+    };
+    const onUp = () => {
+      handle.removeEventListener('pointermove', onMove);
+      handle.removeEventListener('pointerup', onUp);
+      handle.removeEventListener('pointercancel', onUp);
+      saveBotLayout(win, id);
+    };
+    handle.addEventListener('pointermove', onMove);
+    handle.addEventListener('pointerup', onUp);
+    handle.addEventListener('pointercancel', onUp);
+  });
+}
+
+function makeTouchResizable(win, handle, id) {
+  handle.addEventListener('pointerdown', e => {
+    e.stopPropagation();
+    focusBotWindow(win, id);
+    const rect = win.getBoundingClientRect();
+    const sx = e.clientX, sy = e.clientY, sw = rect.width, sh = rect.height;
+    try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+    const onMove = ev => {
+      win.style.width = Math.max(290, Math.min(window.innerWidth - 16, sw + (ev.clientX - sx))) + 'px';
+      win.style.height = Math.max(220, Math.min(window.innerHeight - 16, sh + (ev.clientY - sy))) + 'px';
+    };
+    const onUp = () => {
+      handle.removeEventListener('pointermove', onMove);
+      handle.removeEventListener('pointerup', onUp);
+      handle.removeEventListener('pointercancel', onUp);
+      saveBotLayout(win, id);
+    };
+    handle.addEventListener('pointermove', onMove);
+    handle.addEventListener('pointerup', onUp);
+    handle.addEventListener('pointercancel', onUp);
+  });
+}
+
+function buildLocalBotReply(bot, safeQuery) {
+  const expanded = expandShorthand(safeQuery);
+  const hits = searchKBEntries(expanded).slice(0, 2);
+  let reply = `[DEMO ONLY] ${expanded} — verify in Case System (${LOCKED_LOB}).`;
+  if (hits.length) {
+    reply += '\nKB Match: ' + hits.map(h => `${h.title}${h.quote ? ' — ' + h.quote : ''}`).join(' | ');
+  } else if (bot.prompt) {
+    reply += `\nNote: ${bot.prompt}`;
+  }
+  return reply;
+}
+
+function renderBotMessagesHTML(id) {
+  const bot = getBotById(id);
+  const msgs = getBotChat(id);
+  const intro = `<div class="msg-bot"><div class="msg-meta"><span><span class="mock-badge">DEMO ONLY</span>${escapeHTML(bot.name)}</span></div><div>${escapeHTML(bot.desc)} · ${LOCKED_LOB}</div></div>`;
+  return intro + msgs.map(m => {
+    const t = new Date(m.ts || Date.now()).toLocaleTimeString('en-US', { timeZone: 'America/Los_Angeles', hour12: false });
+    if (m.role === 'user') return `<div class="msg-user">${escapeHTML(m.text)}</div>`;
+    return `<div class="msg-bot"><div class="msg-meta"><span><span class="mock-badge">DEMO ONLY</span>${escapeHTML(bot.name)}</span><span>${t}</span></div><div>${renderMarkdownLite(m.text)}</div></div>`;
+  }).join('');
+}
+
+function refreshOpenBotBody(id) {
+  const win = state.windows.get(id);
+  if (!win) return;
+  const body = win.querySelector('.fwin-body');
+  if (!body) return;
+  body.innerHTML = renderBotMessagesHTML(id);
+  body.scrollTop = body.scrollHeight;
+}
+
+function sendBotMessage(id, rawText) {
+  const safe = scrubPHI(String(rawText || '').trim());
+  if (!safe) return;
+  const nid = normalizeBotId(id);
+  const bot = getBotById(nid);
+  appendBotChatRecord(nid, 'user', safe, true);
+  const reply = buildLocalBotReply(bot, safe);
+  appendBotChatRecord(nid, 'bot', reply, true);
+  refreshOpenBotBody(nid);
+  updateMemoryStatus(false);
+}
+
+function getLastBotText(id) {
+  const msgs = getBotChat(id).filter(m => m.role === 'bot');
+  return msgs.length ? msgs[msgs.length - 1].text : `${getBotById(id).name}: ${getBotById(id).desc} (${LOCKED_LOB})`;
+}
+
+function insertTextIntoDraft(text) {
+  const ta = $('#activeGeneralDraft');
+  if (!ta) return;
+  const clean = scrubPHI(text);
+  ta.value = ta.value ? `${ta.value}\n${clean}` : clean;
+  debouncedAutoSave();
+  switchTab('dispatch');
+  ta.focus();
+  showToast('Inserted into Draft');
+}
+
+function sendTextToActiveBot(text, preferredId) {
+  const clean = scrubPHI(String(text || '').trim());
+  if (!clean) return showToast('Nothing to send to bot.', 'warn');
+  const id = normalizeBotId(preferredId || state.lastFocusedBotId || 'reasonForCall');
+  if (state.disabledBots.has(id)) return showToast('Target bot is OFF. Enable it in Bot Hub.', 'warn');
+  openBotWindow(id);
+  sendBotMessage(id, clean);
+}
+
+function sendDraftToBot() {
+  const text = $('#activeGeneralDraft')?.value || '';
+  sendTextToActiveBot(text);
+}
+
+function popOutBotWindow() { showToast('Pop-outs are disabled in this single-page preview.', 'warn'); }
+
+function toggleBotDisabled(botId, ev) {
+  if (ev) ev.stopPropagation();
+  const id = normalizeBotId(botId);
+  pushHistory('toggle-bot');
+  if (state.disabledBots.has(id)) state.disabledBots.delete(id);
+  else {
+    state.disabledBots.add(id);
+    const existing = state.windows.get(id);
+    if (existing) { existing.remove(); state.windows.delete(id); }
+    if (state.botLayouts[id]) state.botLayouts[id].open = false;
+  }
+  updateMemoryStatus(false);
+  renderBotHub();
+}
+
+function openBotWindow(botId) {
+  const id = normalizeBotId(botId);
+  if (state.disabledBots.has(id)) return showToast('Bot is turned OFF. Enable it first.', 'warn');
+  const existing = state.windows.get(id);
+  if (existing && document.body.contains(existing)) {
+    existing.classList.remove('collapsed');
+    focusBotWindow(existing, id);
+    saveBotLayout(existing, id);
+    return;
+  }
+  const bot = getBotById(id);
+  const lay = state.botLayouts[id] || {};
+  const offset = (state.windows.size % 5) * 28;
+  const width = Math.max(290, Math.min(window.innerWidth - 16, Number(lay.width) || 350));
+  const height = Math.max(220, Math.min(window.innerHeight - 16, Number(lay.height) || 400));
+  const left = Math.max(8, Math.min(window.innerWidth - width - 8, Number.isFinite(Number(lay.left)) ? Number(lay.left) : 70 + offset));
+  const top = Math.max(52, Math.min(window.innerHeight - 80, Number.isFinite(Number(lay.top)) ? Number(lay.top) : 88 + offset));
+
+  const win = document.createElement('div');
+  win.className = 'fwin focused' + (lay.collapsed ? ' collapsed' : '');
+  win.dataset.botId = id;
+  win.style.width = width + 'px';
+  win.style.height = height + 'px';
+  win.style.left = left + 'px';
+  win.style.top = top + 'px';
+  win.style.zIndex = String(++zCounter);
+  win.style.resize = 'both';
+  win.innerHTML = `
+    <div class="fwin-header">
+      <span>${escapeHTML(bot.icon)} ${escapeHTML(bot.name)}</span>
+      <div class="fwin-controls">
+        <button type="button" class="fwin-btn" title="Pop out to separate window" data-act="pop">⧉</button>
+        <button type="button" class="fwin-btn" title="Collapse / Expand" data-act="min">—</button>
+        <button type="button" class="fwin-btn" title="Close" data-act="close">×</button>
+      </div>
+    </div>
+    <div class="fwin-body">${renderBotMessagesHTML(id)}</div>
+    <div class="fwin-actions">
+      <button type="button" class="btn-mini" data-act="to-draft">↳ Draft</button>
+      <button type="button" class="btn-mini amber" data-act="log-ev">+ Event</button>
+      <button type="button" class="btn-mini red" data-act="clear">Clear</button>
+    </div>
+    <div class="fwin-footer">
+      <div class="input-row">
+        <input type="text" placeholder="Ask ${escapeHTML(bot.name)}…">
+        <button type="button" class="dispatch-btn primary small" data-act="send">Send</button>
+      </div>
+    </div>
+    <div class="fwin-resize" data-act="resize" title="Drag to resize">◢</div>`;
+  document.body.appendChild(win);
+  state.windows.set(id, win);
+  state.lastFocusedBotId = id;
+  state.botLayouts[id] = { open: true, left, top, width, height, collapsed: !!lay.collapsed };
+
+  const header = win.querySelector('.fwin-header');
+  const body = win.querySelector('.fwin-body');
+  const inp = win.querySelector('input');
+  makeDraggable(win, header, id);
+  makeTouchResizable(win, win.querySelector('[data-act="resize"]'), id);
+  if (body) body.scrollTop = body.scrollHeight;
+
+  win.addEventListener('pointerdown', () => focusBotWindow(win, id));
+  win.querySelector('[data-act="pop"]').onclick = () => popOutBotWindow(id);
+  win.querySelector('[data-act="min"]').onclick = () => { win.classList.toggle('collapsed'); saveBotLayout(win, id); };
+  win.querySelector('[data-act="close"]').onclick = () => {
+    win.remove();
+    state.windows.delete(id);
+    if (state.botLayouts[id]) state.botLayouts[id].open = false;
+    updateMemoryStatus(false);
+    renderBotHub();
+  };
+  win.querySelector('[data-act="to-draft"]').onclick = () => insertTextIntoDraft(getLastBotText(id));
+  win.querySelector('[data-act="log-ev"]').onclick = () => {
+    const m = getActiveMember();
+    if (!m) return showToast('Add a member first to log an event.', 'warn');
+    pushHistory('bot-log-event');
+    m.events.push({
+      id: 'ev_' + Date.now(),
+      code: $('#hspEventCode')?.value || 'DEMO-EVT-GRV-ACC-01',
+      label: scrubPHI(`${bot.name}: ${getLastBotText(id).slice(0, 70)}`),
+      route: `From ${bot.name} bot`,
+      phiScrubbed: true,
+      routed: false,
+      ts: Date.now()
+    });
+    logAudit('BOT_LOG_EVENT', bot.name);
+    updateMemoryStatus(false);
+    renderMemberDetail();
+    renderAudit();
+    showToast('Logged bot summary to active member');
+  };
+  win.querySelector('[data-act="clear"]').onclick = () => {
+    state.botChats[id] = [];
+    postBus('bot-clear-sync', { botId: id });
+    refreshOpenBotBody(id);
+    updateMemoryStatus(false);
+  };
+  win.querySelector('[data-act="send"]').onclick = () => { sendBotMessage(id, inp.value); inp.value = ''; };
+  inp.onkeydown = e => { if (e.key === 'Enter') { sendBotMessage(id, inp.value); inp.value = ''; } };
+  renderBotHub();
+}
+
+function tileBotWindows() {
+  const wins = Array.from(state.windows.entries()).filter(([, w]) => document.body.contains(w));
+  if (!wins.length) return showToast('No open bot windows to tile.', 'warn');
+  const cols = wins.length === 1 ? 1 : wins.length <= 4 ? 2 : 3;
+  const rows = Math.ceil(wins.length / cols);
+  const availW = window.innerWidth - 24;
+  const availH = window.innerHeight - 130;
+  const w = Math.max(290, Math.floor(availW / cols) - 8);
+  const h = Math.max(220, Math.floor(availH / rows) - 8);
+  wins.forEach(([id, el], i) => {
+    el.classList.remove('collapsed');
+    el.style.left = (12 + (i % cols) * (w + 8)) + 'px';
+    el.style.top = (68 + Math.floor(i / cols) * (h + 8)) + 'px';
+    el.style.width = w + 'px';
+    el.style.height = h + 'px';
+    saveBotLayout(el, id);
+  });
+  updateMemoryStatus(false);
+  showToast('Tiled open bots');
+}
+
+function cascadeBotWindows() {
+  const wins = Array.from(state.windows.entries()).filter(([, w]) => document.body.contains(w));
+  if (!wins.length) return showToast('No open bot windows to cascade.', 'warn');
+  wins.forEach(([id, el], i) => {
+    el.classList.remove('collapsed');
+    el.style.width = '350px';
+    el.style.height = '400px';
+    el.style.left = Math.min(window.innerWidth - 360, 40 + i * 32) + 'px';
+    el.style.top = Math.min(window.innerHeight - 120, 74 + i * 28) + 'px';
+    el.style.zIndex = String(++zCounter);
+    saveBotLayout(el, id);
+  });
+  updateMemoryStatus(false);
+  showToast('Cascaded open bots');
+}
+
+function resetBotLayout() {
+  state.botLayouts = {};
+  state.windows.forEach(w => w.remove());
+  state.windows.clear();
+  updateMemoryStatus(false);
+  renderBotHub();
+  showToast('Bot layout reset');
+}
+
+function restoreInMemoryBotWindows() {
+  Object.entries(state.botLayouts || {}).forEach(([id, lay]) => {
+    if (lay && lay.open && !state.disabledBots.has(id) && !state.windows.has(id)) {
+      openBotWindow(id);
+    }
+  });
+}
+
+function renderBotHub() {
+  const body = $('#jotHubBody');
+  if (!body) return;
+  const all = getAllBots();
+  body.innerHTML = all.map(b => {
+    const off = state.disabledBots.has(b.id);
+    const open = state.windows.has(b.id);
+    const popRef = state.detachedWindows.get(b.id);
+    const popped = !!(popRef && !popRef.closed);
+    if (popRef && popRef.closed) state.detachedWindows.delete(b.id);
+    const isCustom = !BOT_DEFS[b.id];
+    const tagCls = off ? 'off' : popped ? 'pop' : isCustom ? 'custom' : 'auto';
+    const tagTxt = off ? 'DISABLED' : popped ? 'POPPED OUT' : open ? 'OPEN' : isCustom ? 'CUSTOM' : 'READY';
+    return `<div class="bot-card ${off ? 'disabled' : ''} ${open ? 'open' : ''}" data-bot-open="${escapeHTML(b.id)}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+        <span class="bot-icon">${escapeHTML(b.icon)}</span>
+        <div style="display:flex;gap:3px;">
+          ${isCustom ? `<button type="button" class="btn-mini" title="Edit bot" data-bot-edit="${escapeHTML(b.id)}">✎</button>` : ''}
+          ${isCustom ? `<button type="button" class="btn-mini red" title="Delete bot" data-bot-del="${escapeHTML(b.id)}">×</button>` : ''}
+          <button type="button" class="btn-mini ${off ? 'red' : 'green'}" data-bot-toggle="${escapeHTML(b.id)}">${off ? 'OFF' : 'ON'}</button>
+        </div>
+      </div>
+      <div class="bot-name">${escapeHTML(b.name)}</div>
+      <div class="bot-desc">${escapeHTML(b.desc)}</div>
+      <span class="bot-tag ${tagCls}">${tagTxt}</span>
+    </div>`;
+  }).join('');
+}
+
+function applyAlertBanner(p) {
+  const banner = $('#supervisorAlertBanner');
+  if (banner) banner.classList.toggle('info-mode', p.type === 'info');
+  if ($('#tickerBadge')) $('#tickerBadge').textContent = String(p.badge || '📡 LIVE');
+  if ($('#tickerText')) $('#tickerText').textContent = String(p.text || '');
+}
+
+function toggleLivePolling() {
+  state.pollEnabled = !state.pollEnabled;
+  if ($('#livePollStatus')) {
+    $('#livePollStatus').textContent = state.pollEnabled ? '● LIVE 15s' : '○ PAUSED';
+    $('#livePollStatus').classList.toggle('paused', !state.pollEnabled);
+  }
+  if ($('#commsPollBadge')) {
+    $('#commsPollBadge').textContent = state.pollEnabled ? 'LIVE 15s POLL' : 'POLL PAUSED';
+    $('#commsPollBadge').classList.toggle('paused', !state.pollEnabled);
+  }
+  if ($('#pollToggleBtn')) $('#pollToggleBtn').textContent = state.pollEnabled ? '⏸ Stream' : '▶ Stream';
+  logAudit('POLL_TOGGLE', state.pollEnabled ? 'ON' : 'PAUSED');
+  renderAudit();
+  showToast(state.pollEnabled ? 'Live polling ON' : 'Live polling PAUSED');
+}
+
+function nextSimulatedAlert() {
+  const idx = ++state.pollIndex;
+  const alerts = [
+    { type: 'wfm', badge: '📡 WFM LIVE', text: `Queue update #${idx} (${nowPST()}): Confirm Available state after 60s ACW.` },
+    { type: 'urgent', badge: '🚨 SUP UPDATE', text: `Team notice #${idx} (${nowPST()}): Verify 72h expedited path & scrub sensitive data before posting.` },
+    { type: 'info', badge: '📡 LIVE', text: `Adherence reminder #${idx} (${nowPST()}): Target 93.0%+ logged in workforce.` }
+  ];
+  const pick = alerts[idx % alerts.length];
+  applyAlertBanner({ type: pick.type === 'urgent' ? 'urgent' : 'info', badge: pick.badge, text: pick.text });
+  state.comms.push({ id: 'c' + Date.now() + '_' + idx, kind: pick.type === 'urgent' ? 'urgent' : 'wfm', sender: pick.badge, text: pick.text, ts: Date.now() });
+  if (state.comms.length > 100) state.comms = state.comms.slice(-100);
+  if (state.activeTab !== 'comms') {
+    state.unreadComms++;
+    updateUnreadBadges();
+  }
+  postBus('alert-sync', { type: pick.type === 'urgent' ? 'urgent' : 'info', badge: pick.badge, text: pick.text });
+  renderComms();
+}
+
+function aiSummarizeSupervisorAlert() {
+  const activeText = ($('#tickerText')?.textContent || '').trim();
+  const recent = state.comms.slice(-6).map(c => `${c.sender}: ${c.text}`).join(' | ');
+  const corpus = `${activeText} ${recent}`;
+
+  const times = Array.from(new Set(corpus.match(/\b(?:\d{1,2}:\d{2}\s*(?:PST|PDT)?|\d+h|\d+-day)\b/gi) || []));
+  const wfmStates = ['Available', 'AUX', 'Break', 'Lunch', 'workforce', 'ACW', 'Adherence'].filter(w => new RegExp(`\\b${w}\\b`, 'i').test(corpus));
+  const actions = [];
+  if (/return|available/i.test(corpus)) actions.push('Return to Available state');
+  if (/workforce|adherence/i.test(corpus)) actions.push('Verify workforce adherence vs 93.0%');
+  if (/scrub|phi/i.test(corpus)) actions.push('Scrub sensitive data before posting');
+  if (/72h|expedited|30d/i.test(corpus)) actions.push('Confirm grievance escalation timeline');
+  if (/coaching/i.test(corpus)) actions.push('Note scheduled coaching session');
+  if (!actions.length) actions.push('Acknowledge alert & monitor queue');
+
+  const box = $('#aiSupervisorSummary');
+  if (box) {
+    box.innerHTML = `<div><strong style="color:var(--cyan);">[LOCAL PARSE — DEMO DATA ONLY]</strong></div>
+      <div><strong>Active Alert:</strong> ${escapeHTML(scrubPHI(activeText || 'None'))}</div>
+      <div><strong>Detected Times / Deadlines:</strong> ${times.length ? escapeHTML(times.join(', ')) : 'None detected'}</div>
+      <div><strong>WFM Terms:</strong> ${wfmStates.length ? escapeHTML(wfmStates.join(', ')) : 'None detected'}</div>
+      <div><strong>Action Items:</strong> ${escapeHTML(actions.join(' · '))}</div>`;
+  }
+  logAudit('SUP_SUMMARY', `Parsed ${actions.length} action item(s)`);
+  renderAudit();
+  switchTab('comms');
+}
+
+function ackSupervisorAlert() {
+  sendSupervisorReply('Acknowledged alert.');
+}
+
+function sendSupervisorReply(t) {
+  const clean = scrubPHI(String(t || '').trim());
+  if (!clean) return;
+  state.comms.push({ id: 'c' + Date.now(), kind: 'reply', sender: 'Agent', text: clean, ts: Date.now() });
+  logAudit('COMMS_REPLY', clean.slice(0, 80));
+  updateMemoryStatus(false);
+  renderComms();
+  renderAudit();
+  showToast('Reply logged');
+}
+
+function sendCustomSupReply() {
+  const i = $('#customSupReplyInput');
+  if (i?.value.trim()) {
+    sendSupervisorReply(i.value.trim());
+    i.value = '';
+  }
+}
+
+function broadcastCustomNotice() {
+  const i = $('#customSupReplyInput');
+  const t = scrubPHI((i?.value || '').trim() || 'Team notice');
+  const p = { type: 'info', badge: '📡 BROADCAST', text: t };
+  applyAlertBanner(p);
+  state.comms.push({ id: 'c' + Date.now(), kind: 'wfm', sender: p.badge, text: t, ts: Date.now() });
+  const sent = postBus('alert-sync', p);
+  logAudit('BROADCAST', t.slice(0, 80));
+  updateMemoryStatus(false);
+  renderComms();
+  renderAudit();
+  if (i) i.value = '';
+  showToast('Notice recorded in this page only.', 'info');
+}
+
+function copyDispatchTemplate(k) {
+  const txt = `${state.templates[k] || `[${String(k).toUpperCase()}]`}\n${agentStamp()}`;
+  copyText(txt).then(ok => showToast(ok ? `${String(k).toUpperCase()} template copied` : 'Copy failed', ok ? 'info' : 'error'));
+}
+
+function openTemplatesModal() {
+  openModal(`<h3>✎ Dispatch Templates</h3>
+    <label class="fld-lbl">VDI / Softphone Ticket</label>
+    <textarea id="tplVdi" class="draft-box" style="min-height:70px;">${escapeHTML(state.templates.vdi)}</textarea>
+    <label class="fld-lbl">Adherence Note</label>
+    <textarea id="tplAdh" class="draft-box" style="min-height:70px;">${escapeHTML(state.templates.adherence)}</textarea>
+    <label class="fld-lbl">Escalation</label>
+    <textarea id="tplEsc" class="draft-box" style="min-height:70px;">${escapeHTML(state.templates.escalation)}</textarea>
+    <div class="modal-actions"><button type="button" class="dispatch-btn" onclick="closeModal()">Cancel</button><button type="button" class="dispatch-btn primary" id="tplSaveBtn">Save Templates</button></div>`);
+  const b = $('#tplSaveBtn');
+  if (b) b.onclick = () => {
+    pushHistory('edit-templates');
+    state.templates.vdi = scrubPHI($('#tplVdi')?.value || DEFAULT_TEMPLATES.vdi);
+    state.templates.adherence = scrubPHI($('#tplAdh')?.value || DEFAULT_TEMPLATES.adherence);
+    state.templates.escalation = scrubPHI($('#tplEsc')?.value || DEFAULT_TEMPLATES.escalation);
+    updateMemoryStatus(false);
+    closeModal();
+    showToast('Templates saved');
+  };
+}
+
+function togglePrivacyShield() {
+  document.body.classList.toggle('privacy-shield-active');
+  const on = document.body.classList.contains('privacy-shield-active');
+  const btn = $('#shieldBtn');
+  if (btn) btn.textContent = `🛡️ Shield: ${on ? 'ON' : 'OFF'}`;
+  logAudit('SHIELD', on ? 'ON' : 'OFF');
+  renderAudit();
+}
+
+function toggleListen() {
+  const b = $('#listenBtn');
+  if (!b) return;
+  const on = b.textContent.includes('OFF');
+  b.textContent = on ? '🎤 Listen: ON' : '🎤 Listen: OFF';
+  showToast(on ? 'Listen indicator ON (local toggle only)' : 'Listen indicator OFF');
+}
+
+function openLookupModal() {
+  openModal(`<h3>🔍 NPI Luhn Lookup</h3>
+    <label class="fld-lbl">10-Digit NPI</label>
+    <input id="lq" placeholder="1234567893" inputmode="numeric">
+    <div id="lqRes" style="margin-top:8px;font-size:.78rem;color:var(--text-secondary);"></div>
+    <div class="modal-actions"><button type="button" class="dispatch-btn" onclick="closeModal()">Close</button><button type="button" class="dispatch-btn primary" id="lqCheckBtn">Check NPI</button></div>`);
+  const go = () => {
+    const val = $('#lq')?.value || '';
+    const ok = isValidNPILuhn(val);
+    const res = $('#lqRes');
+    if (res) {
+      res.textContent = ok ? `✓ Valid 10-digit NPI (Luhn pass)` : `⚠ Check NPI — must be 10 digits starting with 1 or 2 and pass Luhn check.`;
+      res.style.color = ok ? 'var(--emerald)' : 'var(--amber)';
+    }
+    showToast(ok ? 'Valid NPI' : 'Check NPI', ok ? 'info' : 'warn');
+  };
+  if ($('#lqCheckBtn')) $('#lqCheckBtn').onclick = go;
+  if ($('#lq')) $('#lq').onkeydown = e => { if (e.key === 'Enter') go(); };
+}
+
+function openThemeModal() {
+  openModal(`<h3>🎨 View &amp; Theme</h3>
+    <p style="font-size:.76rem;color:var(--text-secondary);margin-bottom:8px;">Choose layout density and contrast for readability across monitors.</p>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button type="button" class="dispatch-btn" id="vmStd">Comfortable</button>
+      <button type="button" class="dispatch-btn" id="vmCmp">Compact</button>
+      <button type="button" class="dispatch-btn" id="vmFoc">Focus Column</button>
+      <button type="button" class="dispatch-btn" id="vmWide">Wide 2-Col</button>
+      <button type="button" class="dispatch-btn amber" id="vmHC">${state.highContrast ? '✓ High Contrast ON' : 'High Contrast OFF'}</button>
+    </div>
+    <div class="modal-actions"><button type="button" class="dispatch-btn primary" onclick="closeModal()">Done</button></div>`);
+  const setM = m => { state.viewMode = m; applyViewMode(); updateMemoryStatus(false); showToast(`View: ${VIEW_LABELS[m]}`); };
+  if ($('#vmStd')) $('#vmStd').onclick = () => setM('std');
+  if ($('#vmCmp')) $('#vmCmp').onclick = () => setM('compact');
+  if ($('#vmFoc')) $('#vmFoc').onclick = () => setM('focus');
+  if ($('#vmWide')) $('#vmWide').onclick = () => setM('wide');
+  if ($('#vmHC')) $('#vmHC').onclick = () => {
+    state.highContrast = !state.highContrast;
+    applyViewMode();
+    updateMemoryStatus(false);
+    $('#vmHC').textContent = state.highContrast ? '✓ High Contrast ON' : 'High Contrast OFF';
+  };
+}
+
+function openHealthModal() { openModal(`<h3>Preview Status</h3><ul class="help-list"><li>All app state is held in page memory only.</li><li>No live service connection, browser storage, file export, pop-out, or cross-window sync is enabled.</li><li>Buttons labeled Work Chat, Email, Document Hub, and Case System only create local demo text where available.</li><li>Use fictional data only; End Call clears the session state.</li></ul><div class="modal-actions"><button type="button" class="dispatch-btn primary" onclick="closeModal()">Close</button></div>`); }
+
+function openShortcutsModal() {
+  openModal(`<h3>⌨️ Keyboard Shortcuts</h3>
+    <ul class="help-list">
+      <li><code>Alt + S</code> — Toggle Privacy Shield</li>
+      <li><code>Alt + B</code> — Open / Close Bot Hub</li>
+      <li><code>Ctrl/Cmd + Z</code> — Undo (outside text inputs)</li>
+      <li><code>Ctrl/Cmd + Shift + Z</code> or <code>Ctrl/Cmd + Y</code> — Redo (outside text inputs)</li>
+      <li><code>Escape</code> — Close open modal</li>
+    </ul>
+    <div class="modal-actions"><button type="button" class="dispatch-btn primary" onclick="closeModal()">Close</button></div>`);
+}
+
+function openAdminModal() {
+  state.adminUnlocked = !state.adminUnlocked;
+  state.activeRole = state.adminUnlocked ? 'ADMIN' : 'Agent';
+  updateRolePill();
+  logAudit('ROLE_CHANGE', state.activeRole);
+  renderAudit();
+  showToast(`Role: ${state.activeRole}`);
+}
+
+function openPurgeModal() { openModal(`<h3>Clear In-Memory Preview?</h3><p class="help-list">Ends the demo session and clears entered values from this page. Nothing is stored or exported.</p><div class="modal-actions"><button type="button" class="dispatch-btn" onclick="closeModal()">Cancel</button><button type="button" class="dispatch-btn purge" onclick="closeModal();wrapCallWorkflow()">Clear Session</button></div>`); }
+
+function resumeFromIdle() {
+  state.idle.locked = false;
+  $('#idleLock')?.classList.remove('show');
+}
+
+function openAddMember() {
+  if (state.members.length >= MAX_FAMILY_MEMBERS) {
+    return showToast(`Family cap reached (${MAX_FAMILY_MEMBERS}/${MAX_FAMILY_MEMBERS}). Edit or remove a member first.`, 'warn');
+  }
+  openModal(`<h3>+ Add Member (${state.members.length}/${MAX_FAMILY_MEMBERS})</h3>
+    <label class="fld-lbl">Initials / Label (sensitive data scrubbed)</label>
+    <input id="ml" placeholder="e.g., Mbr A">
+    <label class="fld-lbl">Optional Note</label>
+    <input id="mn" placeholder="Zero-sensitive data context…">
+    <div class="modal-actions"><button type="button" class="dispatch-btn" onclick="closeModal()">Cancel</button><button type="button" class="dispatch-btn primary" id="addMbrConfirm">Add Member</button></div>`);
+  const go = () => {
+    const l = ($('#ml')?.value || '').trim();
+    if (!l) return showToast('Enter a label', 'warn');
+    if (state.members.length >= MAX_FAMILY_MEMBERS) return showToast('Family cap reached', 'warn');
+    pushHistory('add-member');
+    const safeLabel = scrubPHI(l).slice(0, 60);
+    const m = { id: 'm' + Date.now(), label: safeLabel, notes: scrubPHI($('#mn')?.value || ''), events: [], needs: [] };
+    state.members.push(m);
+    state.activeMemberId = m.id;
+    logAudit('ADD_MEMBER', safeLabel);
+    updateMemoryStatus(false);
+    notify();
+    closeModal();
+    showToast(`Added ${safeLabel}`);
+  };
+  if ($('#addMbrConfirm')) $('#addMbrConfirm').onclick = go;
+  if ($('#ml')) $('#ml').onkeydown = e => { if (e.key === 'Enter') go(); };
+}
+
+function openAddNeed() {
+  const m = getActiveMember();
+  if (!m) return showToast('Add a member first', 'warn');
+  openModal(`<h3>+ Parking Lot Item (${escapeHTML(m.label)})</h3>
+    <input id="needInp" placeholder="Follow-up item (sensitive data scrubbed)…">
+    <div class="modal-actions"><button type="button" class="dispatch-btn" onclick="closeModal()">Cancel</button><button type="button" class="dispatch-btn primary" id="needSaveBtn">Add</button></div>`);
+  const go = () => {
+    const clean = scrubPHI(($('#needInp')?.value || '').trim());
+    if (!clean) return;
+    pushHistory('add-need');
+    m.needs.push({ note: clean, done: false });
+    logAudit('ADD_NEED', clean);
+    updateMemoryStatus(false);
+    notify();
+    closeModal();
+  };
+  if ($('#needSaveBtn')) $('#needSaveBtn').onclick = go;
+  if ($('#needInp')) $('#needInp').onkeydown = e => { if (e.key === 'Enter') go(); };
+}
+
+function openManualEvent() {
+  const m = getActiveMember();
+  if (!m) return showToast('Add a member first', 'warn');
+  openModal(`<h3>+ Log Event (${escapeHTML(m.label)})</h3>
+    <label class="fld-lbl">Sample Event Code</label>
+    <input id="evCodeInp" value="${escapeHTML($('#hspEventCode')?.value || 'DEMO-EVT-GRV-ACC-01')}">
+    <label class="fld-lbl">Label</label>
+    <input id="evLblInp" value="${escapeHTML($('#grvCategory')?.value || 'Access to Care - Wait Times')}">
+    <label class="fld-lbl">Routing / Note</label>
+    <input id="evRouteInp" placeholder="e.g., Routed in Case System">
+    <div class="modal-actions"><button type="button" class="dispatch-btn" onclick="closeModal()">Cancel</button><button type="button" class="dispatch-btn primary" id="evSaveBtn">Log Event</button></div>`);
+  if ($('#evSaveBtn')) $('#evSaveBtn').onclick = () => {
+    pushHistory('add-event');
+    const code = ($('#evCodeInp')?.value || 'DEMO-EVT-GRV-ACC-01').trim();
+    const label = scrubPHI(($('#evLblInp')?.value || 'Event').trim());
+    const route = scrubPHI(($('#evRouteInp')?.value || '').trim());
+    m.events.push({ id: 'ev_' + Date.now(), code, label, route, phiScrubbed: true, routed: false, ts: Date.now() });
+    logAudit('ADD_EVENT', `${code} ${label}`);
+    updateMemoryStatus(false);
+    notify();
+    closeModal();
+    showToast('Event logged');
+  };
+}
+
+function openEditMemberModal() {
+  const m = getActiveMember();
+  if (!m) return showToast('No active member', 'warn');
+  openModal(`<h3>✎ Edit Member</h3>
+    <label class="fld-lbl">Label</label>
+    <input id="emLbl" value="${escapeHTML(m.label)}">
+    <label class="fld-lbl">Notes (sensitive data scrubbed)</label>
+    <textarea id="emNotes" class="draft-box" style="min-height:70px;">${escapeHTML(m.notes || '')}</textarea>
+    <div class="modal-actions">
+      <button type="button" class="dispatch-btn purge" id="emDelBtn">Delete Member</button>
+      <button type="button" class="dispatch-btn" onclick="closeModal()">Cancel</button>
+      <button type="button" class="dispatch-btn primary" id="emSaveBtn">Save</button>
+    </div>`);
+  if ($('#emSaveBtn')) $('#emSaveBtn').onclick = () => {
+    const v = ($('#emLbl')?.value || '').trim();
+    if (!v) return;
+    pushHistory('edit-member');
+    m.label = scrubPHI(v).slice(0, 60);
+    m.notes = scrubPHI($('#emNotes')?.value || '');
+    logAudit('EDIT_MEMBER', m.label);
+    updateMemoryStatus(false);
+    notify();
+    closeModal();
+  };
+  if ($('#emDelBtn')) $('#emDelBtn').onclick = () => {
+    pushHistory('delete-member');
+    state.members = state.members.filter(x => x.id !== m.id);
+    state.activeMemberId = state.members[0]?.id || null;
+    logAudit('DEL_MEMBER', m.label);
+    updateMemoryStatus(false);
+    notify();
+    closeModal();
+    showToast('Member removed', 'warn');
+  };
+}
+
+function logTimelyAccessGrievance() {
+  switchTab('grievance');
+  if ($('#grvCategory')) $('#grvCategory').value = 'Access to Care - Wait Times';
+  updateHSPEventCode();
+}
+
+function adjustAdherenceInput(d) {
+  state.wfm.adherence = Math.max(0, Math.min(100, (Number(state.wfm.adherence) || 91.8) + d));
+  if ($('#inputCurrentAdh')) $('#inputCurrentAdh').value = state.wfm.adherence.toFixed(1);
+  calculateAdherenceRecovery();
+  updateMemoryStatus(false);
+}
+
+function calculateAdherenceRecovery() {
+  const cur = Math.max(0, Math.min(100, Number($('#inputCurrentAdh')?.value ?? state.wfm.adherence ?? 91.8)));
+  const elapsed = Math.max(0.5, Math.min(8, Number($('#elapsedShiftHours')?.value ?? state.wfm.elapsedHours ?? 4.5)));
+  state.wfm.adherence = cur;
+  state.wfm.elapsedHours = elapsed;
+  if ($('#currentAdhVal')) {
+    $('#currentAdhVal').textContent = cur.toFixed(1) + '%';
+    $('#currentAdhVal').style.color = cur >= 93 ? 'var(--emerald)' : cur >= 90 ? 'var(--amber)' : 'var(--red)';
+  }
+  const badge = $('#adhStatusBadge');
+  if (badge) {
+    badge.textContent = cur >= 93 ? 'STATUS: ON TARGET' : cur >= 90 ? 'STATUS: WATCH' : 'STATUS: BELOW TARGET';
+    badge.style.color = cur >= 93 ? 'var(--emerald)' : cur >= 90 ? 'var(--amber)' : 'var(--red)';
+  }
+  const remaining = Math.max(0, 8 - elapsed);
+  const target = 93;
+  let directive = '';
+  if (cur >= target) {
+    directive = `On target (${cur.toFixed(1)}% vs 93.0%). Maintain scheduled state across remaining ${remaining.toFixed(1)}h.`;
+  } else if (remaining > 0) {
+    const req = ((target * 8) - (cur * elapsed)) / remaining;
+    directive = req <= 100
+      ? `Deficit: ${(target - cur).toFixed(1)}%. Hold ~${req.toFixed(1)}% adherence over the remaining ${remaining.toFixed(1)}h to hit 93.0%.`
+      : `Deficit: ${(target - cur).toFixed(1)}%. Full 100% adherence over ${remaining.toFixed(1)}h projects ${(((cur * elapsed) + (100 * remaining)) / 8).toFixed(1)}% — flag supervisor.`;
+  } else {
+    directive = `Shift window complete at ${cur.toFixed(1)}% (target 93.0%).`;
+  }
+  if ($('#adherenceActionDirective')) $('#adherenceActionDirective').textContent = directive;
+  if ($('#kpiAdhDetail')) $('#kpiAdhDetail').textContent = directive;
+  renderScorecard();
+}
+
+function logAcwWrap() {
+  pushHistory('log-acw');
+  const sec = Math.max(0, Math.floor(state.acwSeconds || 0));
+  state.acwWraps.push(sec);
+  window.timers?.acw?.reset();
+  logAudit('ACW_WRAP', `${sec}s`);
+  updateMemoryStatus(false);
+  renderScorecard();
+  renderAudit();
+  showToast(`ACW wrap logged (${sec}s)`);
+}
+
+function resetAcwStats() {
+  pushHistory('reset-acw');
+  state.acwWraps = [];
+  window.timers?.acw?.reset();
+  updateMemoryStatus(false);
+  renderScorecard();
+  showToast('ACW stats reset');
+}
+
+function startNewCallWorkflow() {
+  pushHistory('start-call');
+  state.shiftCalls++;
+  window.timers?.call?.reset();
+  window.timers?.call?.start();
+  logAudit('CALL_START', `Shift total ${state.shiftCalls}`);
+  updateMemoryStatus(false);
+  renderScorecard();
+  renderAudit();
+  showToast('Call started & counted');
+}
+
+function wrapCallWorkflow() {
+  const clearTimer = timer => { timer?.pause(); timer?.reset(); };
+  clearTimer(window.timers?.hold);
+  clearTimer(window.timers?.acw);
+  clearTimer(window.timers?.call);
+  clearTimer(window.timers?.aux);
+  state.members = [];
+  state.activeMemberId = null;
+  state.botChats = {};
+  state.windows.forEach((_, id) => refreshOpenBotBody(id));
+  state.comms = [];
+  state.unreadComms = 0;
+  state.shiftCalls = 0;
+  state.callSeconds = 0;
+  state.handleDurations = [];
+  state.acwWraps = [];
+  state.acwSeconds = 0;
+  state.audit = [];
+  state.history = [];
+  state.historyIdx = -1;
+  state.softphoneOnHold = false;
+  $$('.phi-sensitive, #activeGeneralDraft, #grvMemberStatement, #grvProviderName, #grvMemberDemand, #customSupReplyInput').forEach(el => { if ('value' in el) el.value = ''; });
+  $('#hspOutputCard')?.classList.add('hidden');
+  $('#hspFormattedNote') && ($('#hspFormattedNote').value = '');
+  $('#aiSupervisorSummary') && ($('#aiSupervisorSummary').textContent = 'Session cleared. Use fictional data for the next preview call.');
+  $('#holdTimerBox')?.classList.remove('alert-flash');
+  $('#holdTimerDigits')?.classList.remove('warning');
+  syncSoftphoneStatus(false, true);
+  notify();
+  updateUndoRedoButtons();
+  showToast('Call ended. In-memory member data, chats, notes, timers, and audit history cleared.');
+}
+
+function toggleSoftphoneHold() {
+  state.softphoneOnHold = !state.softphoneOnHold;
+  syncSoftphoneStatus(state.softphoneOnHold);
+  if (state.softphoneOnHold) window.timers?.hold?.start();
+  else window.timers?.hold?.pause();
+}
+
+function syncSoftphoneStatus(on, reset) {
+  if (reset) state.softphoneOnHold = false;
+  else if (typeof on === 'boolean') state.softphoneOnHold = on;
+  $('#softphoneDot')?.classList.toggle('hold', state.softphoneOnHold);
+  if ($('#softphoneStatusText')) $('#softphoneStatusText').textContent = state.softphoneOnHold ? 'Example Softphone: ON HOLD' : 'Example Softphone: ACTIVE / READY';
+  if ($('#softphoneHoldBtn')) $('#softphoneHoldBtn').textContent = state.softphoneOnHold ? '📞 Softphone Hold: ON' : '📞 Softphone Hold: SYNC OFF';
+}
+
+function testHoldChime() {
+  playChime(1046, 'sawtooth', 0.25);
+  showToast('Test chime played');
+}
+
+function setCustomAuxTime() {
+  openModal(`<h3>Set Custom AUX Timer</h3>
+    <label class="fld-lbl">Minutes</label>
+    <input id="auxMinInp" type="number" min="1" max="120" value="5">
+    <div class="modal-actions"><button type="button" class="dispatch-btn" onclick="closeModal()">Cancel</button><button type="button" class="dispatch-btn primary" id="auxSetBtn">Set Timer</button></div>`);
+  if ($('#auxSetBtn')) $('#auxSetBtn').onclick = () => {
+    const m = Number($('#auxMinInp')?.value || 5);
+    if (m > 0) { window.timers?.aux?.set(Math.min(120, m) * 60); showToast(`AUX set to ${m}m`); }
+    closeModal();
+  };
+}
+
+function setAuxPreset(m) {
+  window.timers?.aux?.set(m * 60);
+  showToast(`AUX set to ${m}m`);
+}
+
+function popOutTimers() { showToast('Pop-outs are disabled in this single-page preview.', 'warn'); }
+
+function openEditWfmModal() {
+  const rowsText = state.wfm.schedule.map(s => `${s.time} | ${s.activity}`).join('\n');
+  openModal(`<h3>✎ Edit WFM Schedule</h3>
+    <label class="fld-lbl">Next Scheduled Break Window</label>
+    <input id="wfmBrkInp" value="${escapeHTML(state.wfm.breakWindow)}">
+    <label class="fld-lbl">Schedule Rows (format: HH:MM | Activity)</label>
+    <textarea id="wfmRowsInp" class="draft-box">${escapeHTML(rowsText)}</textarea>
+    <div class="modal-actions"><button type="button" class="dispatch-btn" onclick="closeModal()">Cancel</button><button type="button" class="dispatch-btn primary" id="wfmSaveBtn">Save</button></div>`);
+  if ($('#wfmSaveBtn')) $('#wfmSaveBtn').onclick = () => {
+    pushHistory('edit-wfm');
+    state.wfm.breakWindow = ($('#wfmBrkInp')?.value || '10:15 PST').trim();
+    const lines = ($('#wfmRowsInp')?.value || '').split('\n').map(l => l.trim()).filter(Boolean);
+    state.wfm.schedule = lines.map(l => {
+      const [time, ...rest] = l.split('|');
+      return { time: (time || '').trim(), activity: scrubPHI(rest.join('|').trim() || 'Scheduled') };
+    });
+    if ($('#breakWindowVal')) $('#breakWindowVal').textContent = state.wfm.breakWindow;
+    updateMemoryStatus(false);
+    renderWfm();
+    closeModal();
+    showToast('WFM schedule saved');
+  };
+}
+
+function updateHSPEventCode() {
+  const map = {
+    'Access to Care - Wait Times': 'DEMO-EVT-GRV-ACC-01',
+    'Quality of Care (QOC)': 'DEMO-EVT-GRV-QOC-02',
+    'Provider Attitude / Staff Conduct': 'DEMO-EVT-GRV-CON-03',
+    'Transportation (NEMT / NMT) Failure': 'DEMO-EVT-GRV-TRN-04',
+    'Balance Billing / Sample Plan Illegal Invoicing': 'DEMO-EVT-GRV-BIL-05',
+    'Prior Authorization / TAR Denial Dispute': 'DEMO-EVT-APP-TAR-06',
+    'Exempt Grievance (Resolved within 24h)': 'DEMO-EVT-GRV-EXM-07'
+  };
+  const cat = $('#grvCategory')?.value || '';
+  if ($('#hspEventCode')) $('#hspEventCode').value = map[cat] || 'DEMO-EVT-GRV-ACC-01';
+  if (cat.includes('Exempt') && $('#grvEscalation')) {
+    $('#grvEscalation').value = 'Exempt Grievance (Resolved within 24 business hours)';
+  }
+  updateDueDateCalculator();
+}
+
+function updateDueDateCalculator() {
+  const el = $('#grvDueDatesGrid');
+  if (!el) return;
+  const now = Date.now(), f = d => new Date(d).toLocaleDateString('en-US', { timeZone: 'America/Los_Angeles' });
+  el.innerHTML = `
+    <div class="due-box"><div class="db-lbl">24h Exempt</div><div class="db-val">${f(now + 864e5)}</div></div>
+    <div class="due-box"><div class="db-lbl">72h Expedited</div><div class="db-val">${f(now + 3 * 864e5)}</div></div>
+    <div class="due-box"><div class="db-lbl">30d Standard</div><div class="db-val">${f(now + 30 * 864e5)}</div></div>
+    <div class="due-box"><div class="db-lbl">LOB</div><div class="db-val">Sample Plan</div></div>`;
+}
+
+function checkGrvNpiBadge() {
+  const el = $('#grvInlineCheck');
+  if (!el) return;
+  const m = ($('#grvProviderName')?.value || '').match(/\b\d{10}\b/);
+  if (!m) { el.textContent = ''; return; }
+  const ok = isValidNPILuhn(m[0]);
+  el.textContent = ok ? `✓ Valid NPI ${m[0]}` : `⚠ Check NPI ${m[0]} (Luhn failed)`;
+  el.style.color = ok ? 'var(--emerald)' : 'var(--amber)';
+}
+
+function polishGrievanceStatement() {
+  const ta = $('#grvMemberStatement');
+  if (ta) ta.value = expandShorthand(ta.value);
+}
+
+function scrubGrievanceStatement() {
+  const ta = $('#grvMemberStatement');
+  if (ta) { ta.value = scrubPHI(ta.value); showToast('Statement sensitive data scrubbed'); }
+}
+
+function saveHspToMemberEvent() {
+  const m = getActiveMember();
+  if (!m) return showToast('Add or select a member first to save this event.', 'warn');
+  const code = $('#hspEventCode')?.value || 'DEMO-EVT-GRV-ACC-01';
+  const cat = $('#grvCategory')?.value || 'Grievance';
+  const esc = $('#grvEscalation')?.value || '';
+  pushHistory('save-hsp-event');
+  m.events.push({
+    id: 'ev_' + Date.now(),
+    code,
+    label: scrubPHI(cat),
+    route: scrubPHI(esc),
+    phiScrubbed: true,
+    routed: false,
+    ts: Date.now()
+  });
+  logAudit('HSP_SAVE_EVENT', `${code} (${cat})`);
+  updateMemoryStatus(false);
+  renderMemberDetail();
+  renderAudit();
+  showToast(`Saved ${code} to ${m.label}`);
+}
+
+function generateHSPCaseNote() {
+  const code = $('#hspEventCode')?.value || 'DEMO-EVT-GRV-ACC-01';
+  const esc = $('#grvEscalation')?.value || '';
+  const demand = scrubPHI($('#grvMemberDemand')?.value || '');
+  const out = `Code: ${code}\nLOB: ${LOCKED_LOB}\nPath: ${esc}\nProvider: ${scrubPHI($('#grvProviderName')?.value || '')}\nResolution Sought: ${demand}\nStatement: ${scrubPHI($('#grvMemberStatement')?.value || '')}\n${agentStamp()}`;
+  if ($('#hspFormattedNote')) $('#hspFormattedNote').value = out;
+  $('#hspOutputCard')?.classList.remove('hidden');
+  logAudit('HSP_NOTE', code);
+  renderAudit();
+}
+
+function openAddTrainingModal() {
+  openModal(`<h3>+ Log LMS Training</h3>
+    <label class="fld-lbl">Module Title</label><input id="trTitle" placeholder="Module name">
+    <label class="fld-lbl">Hours</label><input id="trHrs" type="number" step="0.5" min="0.5" value="1">
+    <label class="fld-lbl">WFM Code</label><input id="trCode" value="OFF-TRNG-03">
+    <label class="fld-lbl">Due Date</label><input id="trDue" value="12/31/2026">
+    <div class="modal-actions"><button type="button" class="dispatch-btn" onclick="closeModal()">Cancel</button><button type="button" class="dispatch-btn primary" id="trSaveBtn">Add</button></div>`);
+  if ($('#trSaveBtn')) $('#trSaveBtn').onclick = () => {
+    const t = scrubPHI(($('#trTitle')?.value || '').trim());
+    if (!t) return;
+    pushHistory('add-training');
+    state.trainings.push({
+      title: t,
+      hours: Number($('#trHrs')?.value || 1),
+      status: 'Pending',
+      due: ($('#trDue')?.value || 'TBD').trim(),
+      code: ($('#trCode')?.value || 'OFF-TRNG-03').trim()
+    });
+    updateMemoryStatus(false);
+    renderTrainingQA();
+    closeModal();
+  };
+}
+
+function addQaFlag() {
+  openModal(`<h3>+ QA Flag</h3><input id="qfInp" placeholder="Describe QA flag (sensitive data scrubbed)…"><div class="modal-actions"><button type="button" class="dispatch-btn" onclick="closeModal()">Cancel</button><button type="button" class="dispatch-btn primary" id="qfSaveBtn">Add</button></div>`);
+  if ($('#qfSaveBtn')) $('#qfSaveBtn').onclick = () => {
+    const f = scrubPHI(($('#qfInp')?.value || '').trim());
+    if (!f) return;
+    pushHistory('add-qa-flag');
+    state.qa.flags.unshift(f);
+    updateMemoryStatus(false);
+    renderTrainingQA();
+    closeModal();
+  };
+}
+
+function openAddCoachingModal() {
+  openModal(`<h3>+ Coaching Item</h3>
+    <label class="fld-lbl">Topic</label><input id="qcTitle" placeholder="Coaching topic">
+    <label class="fld-lbl">Due Date</label><input id="qcDue" value="Pending">
+    <div class="modal-actions"><button type="button" class="dispatch-btn" onclick="closeModal()">Cancel</button><button type="button" class="dispatch-btn primary" id="qcSaveBtn">Add</button></div>`);
+  if ($('#qcSaveBtn')) $('#qcSaveBtn').onclick = () => {
+    const c = scrubPHI(($('#qcTitle')?.value || '').trim());
+    if (!c) return;
+    pushHistory('add-coaching');
+    state.qa.coachings.push({ title: c, due: ($('#qcDue')?.value || 'Pending').trim(), done: false });
+    updateMemoryStatus(false);
+    renderTrainingQA();
+    closeModal();
+  };
+}
+
+function refreshQA() {
+  renderTrainingQA();
+  showToast('QA refreshed');
+}
+
+function insertShorthand(s) {
+  const ta = $('#activeGeneralDraft');
+  if (!ta) return;
+  ta.value = (ta.value ? ta.value + '\n' : '') + s;
+  debouncedAutoSave();
+}
+
+function polishActiveDraft() {
+  const ta = $('#activeGeneralDraft');
+  if (!ta) return;
+  ta.value = expandShorthand(scrubPHI(ta.value));
+  debouncedAutoSave();
+  showToast('Draft polished & sensitive data scrubbed');
+}
+
+function flashDispatchToast(label) {
+  const el = $('#dispatchToast');
+  if (el) {
+    el.textContent = `✓ ${label}`;
+    el.style.display = 'inline';
+    setTimeout(() => { el.style.display = 'none'; }, 2200);
+  }
+}
+
+function searchKBEntries(query) {
+  const q = String(query || '').trim().toLowerCase();
+  const base = state.kbActiveTag === 'All' ? state.kb : state.kb.filter(k => k.tag === state.kbActiveTag);
+  if (!q) return [];
+  const tokens = q.split(/\s+/).filter(Boolean);
+  return base.map(k => {
+    const title = String(k.title || '').toLowerCase();
+    const tag = String(k.tag || '').toLowerCase();
+    const quote = String(k.quote || '').toLowerCase();
+    const script = String(k.script || '').toLowerCase();
+    const text = String(k.text || '').toLowerCase();
+    let score = 0;
+    const blob = `${title} ${tag} ${quote} ${script} ${text}`;
+    if (blob.includes(q)) score += 6;
+    tokens.forEach(tok => {
+      if (title.includes(tok)) score += 5;
+      if (tag.includes(tok)) score += 4;
+      if (script.includes(tok)) score += 3;
+      if (quote.includes(tok)) score += 3;
+      if (text.includes(tok)) score += 2;
+    });
+    return { item: k, score };
+  }).filter(x => x.score > 0).sort((a, b) => b.score - a.score).map(x => x.item);
+}
+
+function runBrainSearch() {
+  const q = ($('#brainSearchInput')?.value || '').trim();
+  const box = $('#brainResults');
+  if (!box) return;
+  if (!q) { box.innerHTML = ''; return; }
+  const hits = searchKBEntries(q);
+  if (!hits.length) {
+    box.innerHTML = `<div class="brain-hit"><strong>No matching KB entries for "${escapeHTML(q)}".</strong>
+      <div style="margin-top:4px;font-size:.73rem;color:var(--text-secondary);">Try shorter keywords (e.g., <code>TAR</code>, <code>NEMT</code>, <code>PCP</code>, <code>48</code>, <code>72h</code>) or reset the tag filter.</div>
+      <div class="kb-actions"><button type="button" class="btn-mini" onclick="clearBrainSearch()">Reset Filters</button><button type="button" class="btn-mini amber" id="askBotNoHit">🤖 Ask Active Bot</button></div></div>`;
+    const ask = $('#askBotNoHit');
+    if (ask) ask.onclick = () => sendTextToActiveBot(q);
+    return;
+  }
+  box.innerHTML = hits.map(k => renderKBCardHTML(k, true)).join('');
+}
+
+function clearBrainSearch() {
+  if ($('#brainSearchInput')) $('#brainSearchInput').value = '';
+  state.kbActiveTag = 'All';
+  runBrainSearch();
+  renderKB();
+}
+
+function openKBModal(existing) {
+  const isEdit = !!(existing && existing.id);
+  openModal(`<h3>${isEdit ? '✎ Edit KB Entry' : '+ Add KB Entry'}</h3>
+    <label class="fld-lbl">Title</label><input id="kbTitleInp" value="${escapeHTML(existing?.title || '')}" placeholder="Rule / Topic title">
+    <label class="fld-lbl">Tag / Category</label><input id="kbTagInp" value="${escapeHTML(existing?.tag || 'Custom')}" placeholder="e.g., Sample Plan, TAR / PA">
+    <label class="fld-lbl">Verbatim Quote / Rule</label><textarea id="kbQuoteInp" class="draft-box" style="min-height:65px;">${escapeHTML(existing?.quote || '')}</textarea>
+    <label class="fld-lbl">Agent Script</label><textarea id="kbScriptInp" class="draft-box" style="min-height:65px;">${escapeHTML(existing?.script || '')}</textarea>
+
+    <label class="fld-lbl">Search Keywords / Notes</label><input id="kbTextInp" value="${escapeHTML(existing?.text || '')}" placeholder="Keywords…">
+    <div class="modal-actions"><button type="button" class="dispatch-btn" onclick="closeModal()">Cancel</button><button type="button" class="dispatch-btn primary" id="kbSaveBtn">${isEdit ? 'Update' : 'Add Entry'}</button></div>`);
+  if ($('#kbSaveBtn')) $('#kbSaveBtn').onclick = () => {
+    const title = scrubPHI(($('#kbTitleInp')?.value || '').trim());
+    if (!title) return showToast('Title required', 'warn');
+    pushHistory(isEdit ? 'edit-kb' : 'add-kb');
+    const rec = {
+      id: isEdit ? existing.id : 'kb_' + Date.now(),
+      title,
+      tag: ($('#kbTagInp')?.value || 'Custom').trim(),
+      quote: scrubPHI(($('#kbQuoteInp')?.value || '').trim()),
+      script: scrubPHI(($('#kbScriptInp')?.value || '').trim()),
+      url: '',
+      text: scrubPHI(($('#kbTextInp')?.value || '').trim() || title),
+      custom: isEdit ? !!existing.custom : true
+    };
+    if (isEdit) {
+      const idx = state.kb.findIndex(x => x.id === existing.id);
+      if (idx >= 0) state.kb[idx] = rec;
+    } else {
+      state.kb.push(rec);
+    }
+    logAudit(isEdit ? 'KB_EDIT' : 'KB_ADD', title);
+    updateMemoryStatus(false);
+    renderKB();
+    runBrainSearch();
+    renderAudit();
+    closeModal();
+    showToast(isEdit ? 'KB updated' : 'KB entry added');
+  };
+}
+
+function searchKBUI() {
+  const q = ($('#brainSearchInput')?.value || '').trim();
+  if (!q) return showToast('Enter a search query first.', 'warn');
+  sendTextToActiveBot(q, 'reasonForCall');
+}
+
+function openCodeConfigModal() {
+  openModal(`<h3>🔐 Edit Build Prompt Config</h3>
+    <label class="fld-lbl">Header</label><input id="pcHdr" value="${escapeHTML(state.promptConfig.header)}">
+    <label class="fld-lbl">Notes</label><textarea id="pcNotes" class="draft-box">${escapeHTML(state.promptConfig.notes)}</textarea>
+    <div class="modal-actions"><button type="button" class="dispatch-btn" onclick="closeModal()">Cancel</button><button type="button" class="dispatch-btn primary" id="pcSaveBtn">Save</button></div>`);
+  if ($('#pcSaveBtn')) $('#pcSaveBtn').onclick = () => {
+    pushHistory('edit-config');
+    state.promptConfig.header = ($('#pcHdr')?.value || state.promptConfig.header).trim();
+    state.promptConfig.notes = scrubPHI($('#pcNotes')?.value || '');
+    updateMemoryStatus(false);
+    renderPromptBox();
+    closeModal();
+    showToast('Config updated');
+  };
+}
+
+function copyI3sScore() {
+  const pts = state.i3s.filter(x => x.done).reduce((a, b) => a + (Number(b.pts) || 0), 0);
+  copyText(`I3s: ${pts}/100 | LOB: ${LOCKED_LOB} | ${agentStamp()}`).then(ok => showToast(ok ? 'I3s score copied' : 'Copy failed', ok ? 'info' : 'error'));
+}
+
+function resetI3sAudit() {
+  pushHistory('reset-i3s');
+  state.i3s = defaultI3sItems();
+  const el = $('#i3sChecklist');
+  if (el) delete el.dataset.bound;
+  updateMemoryStatus(false);
+  renderScorecard();
+  showToast('I3s audit reset');
+}
+
+function openAddCustomBot(existing) {
+  const isEdit = !!(existing && existing.id);
+  openModal(`<h3>${isEdit ? '✎ Edit Custom Bot' : '+ Add Custom Bot'}</h3>
+    <label class="fld-lbl">Bot Name</label><input id="cbName" value="${escapeHTML(existing?.name || '')}" placeholder="e.g., DME Helper">
+    <label class="fld-lbl">Icon</label><input id="cbIcon" value="${escapeHTML(existing?.icon || '🤖')}" maxlength="4">
+    <label class="fld-lbl">Short Description</label><input id="cbDesc" value="${escapeHTML(existing?.desc || '')}" placeholder="Purpose…">
+    <label class="fld-lbl">Routing / Helper Prompt</label><textarea id="cbPrompt" class="draft-box" style="min-height:68px;">${escapeHTML(existing?.prompt || '')}</textarea>
+    <div class="modal-actions"><button type="button" class="dispatch-btn" onclick="closeModal()">Cancel</button><button type="button" class="dispatch-btn primary" id="cbSaveBtn">${isEdit ? 'Update' : 'Create Bot'}</button></div>`);
+  if ($('#cbSaveBtn')) $('#cbSaveBtn').onclick = () => {
+    const name = ($('#cbName')?.value || '').trim().slice(0, 40);
+    if (!name) return showToast('Enter bot name', 'warn');
+    pushHistory(isEdit ? 'edit-bot' : 'add-bot');
+    const botObj = {
+      id: isEdit ? existing.id : 'b_' + Date.now(),
+      name,
+      icon: ($('#cbIcon')?.value || '🤖').trim().slice(0, 4) || '🤖',
+      desc: scrubPHI(($('#cbDesc')?.value || 'Custom helper').trim()).slice(0, 100),
+      prompt: scrubPHI(($('#cbPrompt')?.value || 'Verify details in Case System.').trim())
+    };
+    if (isEdit) {
+      const idx = state.customBots.findIndex(b => b.id === existing.id);
+      if (idx >= 0) state.customBots[idx] = botObj;
+    } else {
+      state.customBots.push(botObj);
+    }
+    updateMemoryStatus(false);
+    renderBotHub();
+    closeModal();
+    showToast(isEdit ? 'Bot updated' : 'Custom bot added');
+  };
+}
+
+function resetBotsToDefault() {
+  openModal(`<h3>↺ Reset Bots to Default?</h3>
+    <p style="font-size:.78rem;color:var(--text-secondary);">Removes custom bots, re-enables built-in bots, and closes floating windows.</p>
+    <div class="modal-actions"><button type="button" class="dispatch-btn" onclick="closeModal()">Cancel</button><button type="button" class="dispatch-btn purge" id="rbConfirm">Reset Bots</button></div>`);
+  if ($('#rbConfirm')) $('#rbConfirm').onclick = () => {
+    pushHistory('reset-bots');
+    state.customBots = [];
+    state.disabledBots.clear();
+    state.botLayouts = {};
+    state.windows.forEach(w => w.remove());
+    state.windows.clear();
+    updateMemoryStatus(false);
+    renderBotHub();
+    closeModal();
+    showToast('Bots reset');
+  };
+}
+
+function bindDelegatedListeners() {
+  const strip = $('#eventsChannelStrip');
+  if (strip && !strip.dataset.bound) {
+    strip.dataset.bound = '1';
+    strip.addEventListener('click', e => {
+      const btn = e.target.closest('[data-channel]');
+      if (!btn) return;
+      state.activeChannel = btn.dataset.channel;
+      updateMemoryStatus(false);
+      renderChannelStrip();
+    });
+  }
+
+  const i3s = $('#i3sChecklist');
+  if (i3s && !i3s.dataset.evBound) {
+    i3s.dataset.evBound = '1';
+    i3s.addEventListener('change', e => {
+      if (!e.target.matches('[data-i3s-idx]')) return;
+      const idx = Number(e.target.dataset.i3sIdx);
+      if (!state.i3s[idx]) return;
+      pushHistory('toggle-i3s');
+      state.i3s[idx].done = !!e.target.checked;
+      e.target.closest('.i3s-item')?.classList.toggle('checked', !!e.target.checked);
+      updateMemoryStatus(false);
+      renderScorecard();
+    });
+  }
+
+  const hubBody = $('#jotHubBody');
+  if (hubBody && !hubBody.dataset.bound) {
+    hubBody.dataset.bound = '1';
+    hubBody.addEventListener('click', e => {
+      const tog = e.target.closest('[data-bot-toggle]');
+      if (tog) { toggleBotDisabled(tog.dataset.botToggle, e); return; }
+      const edit = e.target.closest('[data-bot-edit]');
+      if (edit) {
+        e.stopPropagation();
+        const bot = state.customBots.find(b => b.id === edit.dataset.botEdit);
+        if (bot) openAddCustomBot(bot);
+        return;
+      }
+      const del = e.target.closest('[data-bot-del]');
+      if (del) {
+        e.stopPropagation();
+        const id = del.dataset.botDel;
+        pushHistory('delete-bot');
+        state.customBots = state.customBots.filter(b => b.id !== id);
+        const w = state.windows.get(id);
+        if (w) { w.remove(); state.windows.delete(id); }
+        delete state.botLayouts[id];
+        updateMemoryStatus(false);
+        renderBotHub();
+        return;
+      }
+      const card = e.target.closest('[data-bot-open]');
+      if (card) openBotWindow(card.dataset.botOpen);
+    });
+  }
+
+  const handleKBClick = e => {
+    const btn = e.target.closest('[data-kb-act]');
+    if (!btn) return;
+    const item = state.kb.find(k => k.id === btn.dataset.kbId);
+    if (!item) return;
+    const act = btn.dataset.kbAct;
+    if (act === 'draft') insertTextIntoDraft(`${item.title}: ${item.quote || item.text}`);
+    else if (act === 'bot') sendTextToActiveBot(item.title + (item.quote ? ' — ' + item.quote : ''));
+    else if (act === 'edit') openKBModal(item);
+    else if (act === 'del') {
+      pushHistory('delete-kb');
+      state.kb = state.kb.filter(k => k.id !== item.id);
+      updateMemoryStatus(false);
+      renderKB();
+      runBrainSearch();
+      showToast('KB entry deleted', 'warn');
+    }
+  };
+  $('#kbList')?.addEventListener('click', handleKBClick);
+  $('#brainResults')?.addEventListener('click', handleKBClick);
+
+  $('#kbTagFilters')?.addEventListener('click', e => {
+    const chip = e.target.closest('[data-kb-tag]');
+    if (!chip) return;
+    state.kbActiveTag = chip.dataset.kbTag;
+    renderKB();
+    runBrainSearch();
+  });
+
+  $('#commsFeed')?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-comm-act]');
+    if (!btn) return;
+    const msg = state.comms.find(c => c.id === btn.dataset.commId);
+    if (!msg) return;
+    if (btn.dataset.commAct === 'draft') insertTextIntoDraft(`${msg.sender}: ${msg.text}`);
+  });
+
+  $('#lmsTableBody')?.addEventListener('click', e => {
+    const done = e.target.closest('[data-tr-done]');
+    const del = e.target.closest('[data-tr-del]');
+    if (done) {
+      const i = Number(done.dataset.trDone);
+      if (state.trainings[i]) {
+        pushHistory('complete-training');
+        state.trainings[i].status = '✓ Completed';
+        updateMemoryStatus(false);
+        renderTrainingQA();
+        showToast('Module marked completed');
+      }
+    } else if (del) {
+      const i = Number(del.dataset.trDel);
+      if (state.trainings[i]) {
+        pushHistory('delete-training');
+        state.trainings.splice(i, 1);
+        updateMemoryStatus(false);
+        renderTrainingQA();
+      }
+    }
+  });
+
+  $('#qaContent')?.addEventListener('change', e => {
+    if (e.target.matches('[data-coach-toggle]')) {
+      const i = Number(e.target.dataset.coachToggle);
+      if (state.qa.coachings[i]) {
+        pushHistory('toggle-coaching');
+        state.qa.coachings[i].done = !!e.target.checked;
+        updateMemoryStatus(false);
+        renderTrainingQA();
+      }
+    }
+  });
+
+  $('#qaContent')?.addEventListener('click', e => {
+    const fdel = e.target.closest('[data-qa-flag-del]');
+    const cdel = e.target.closest('[data-coach-del]');
+    if (fdel) {
+      pushHistory('delete-qa-flag');
+      state.qa.flags.splice(Number(fdel.dataset.qaFlagDel), 1);
+      updateMemoryStatus(false);
+      renderTrainingQA();
+    } else if (cdel) {
+      pushHistory('delete-coaching');
+      state.qa.coachings.splice(Number(cdel.dataset.coachDel), 1);
+      updateMemoryStatus(false);
+      renderTrainingQA();
+    }
+  });
+
+  $('#hedisList')?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-hedis-draft]');
+    if (btn) insertTextIntoDraft(`HEDIS Gap: ${btn.dataset.hedisDraft}`);
+  });
+
+  bindMemberDetailEvents();
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { closeModal(); return; }
+  if (e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); togglePrivacyShield(); return; }
+  if (e.altKey && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleBotHub(); return; }
+  const tag = (e.target?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undoLast(); }
+  else if ((mod && e.shiftKey && e.key.toLowerCase() === 'z') || (mod && e.key.toLowerCase() === 'y')) { e.preventDefault(); redoLast(); }
+});
+
+window.addEventListener('beforeunload', () => {
+  try {
+    state.detachedWindows.forEach(w => { if (w && !w.closed) w.close(); });
+    if (state.detachedTimerWin && !state.detachedTimerWin.closed) state.detachedTimerWin.close();
+  } catch (e) {}
+  updateMemoryStatus(false);
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  checkStorageHealth();
+  initBroadcastBus();
+  applyViewMode();
+  updateHSPEventCode();
+  bindDelegatedListeners();
+
+  window.timers = {
+    hold: new Timer(120, r => {
+      const d = $('#holdTimerDigits');
+      if (d) d.textContent = fmtSec(r);
+      const elapsed = 120 - r;
+      if (window.timers?.hold?.running && elapsed >= 105 && !state.holdWarned15) {
+        state.holdWarned15 = true;
+        playChime(987, 'triangle', 0.35);
+        $('#holdTimerBox')?.classList.add('alert-flash');
+        d?.classList.add('warning');
+        showToast('⚠ Hold at 01:45 — return to member!', 'warn');
+      }
+      broadcastTimerState(false);
+    }, () => {
+      playChime(660, 'sawtooth', 0.5);
+      $('#holdTimerBox')?.classList.add('alert-flash');
+      $('#holdTimerDigits')?.classList.add('warning');
+      showToast('🚨 2-Min Hold expired!', 'error');
+    }),
+    acw: new Timer(0, r => {
+      state.acwSeconds = r;
+      const d = $('#acwTimerDigits');
+      if (d) { d.textContent = fmtSec(r); d.classList.toggle('warning', r > 60); }
+      if ($('#kpiAcwVal')) {
+        $('#kpiAcwVal').textContent = fmtSec(r);
+        $('#kpiAcwVal').style.color = r > 60 ? 'var(--red)' : r > 45 ? 'var(--amber)' : 'var(--cyan)';
+      }
+      if ($('#kpiAcwBar')) {
+        $('#kpiAcwBar').style.width = `${Math.min(100, (r / 60) * 100)}%`;
+        $('#kpiAcwBar').style.background = r > 60 ? 'var(--red)' : r > 45 ? 'var(--amber)' : 'var(--cyan)';
+      }
+      broadcastTimerState(false);
+    }, null, true),
+    call: new Timer(0, r => {
+      state.callSeconds = r;
+      if ($('#callHandleDigits')) $('#callHandleDigits').textContent = fmtSec(r);
+      broadcastTimerState(false);
+    }, null, true),
+    aux: new Timer(300, r => {
+      const d = $('#auxTimerDigits');
+      if (d) d.textContent = fmtSec(r);
+      broadcastTimerState(false);
+    }, () => { playChime(520, 'sine', 0.4); showToast('AUX timer complete'); })
+  };
+
+  setInterval(() => {
+    const el = $('#clock');
+    if (el) el.textContent = new Date().toLocaleTimeString('en-US', { timeZone: 'America/Los_Angeles', hour12: false }) + ' PST';
+  }, 1000);
+
+  // Feed updates are explicitly simulated on demand; no polling or network connection.
+
+  const agentInput = $('#agentNameInput');
+  if (agentInput) {
+    agentInput.value = state.agentName;
+    agentInput.addEventListener('input', () => { state.agentName = agentInput.value.slice(0, 60); renderPromptBox(); });
+  }
+  calculateAdherenceRecovery();
+  notify();
+  restoreInMemoryBotWindows();
+  pushHistory('init');
+  logAudit('HUD_INIT', 'In-memory demo started');
+  renderAudit();
+  updateMemoryStatus(false);
+});
+</script>
+</body>
+</html>
